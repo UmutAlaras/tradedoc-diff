@@ -1,18 +1,18 @@
 :root {
-  /* Light palette: ice grey background, white cards, dark navy text, slate secondary, corporate blue. */
-  --bg: #F8FAFC; --card: #FFFFFF; --ink: #0F172A; --mute: #64748B; --line: #E2E8F0;
-  --accent: #1E40AF; --err: #b42318; --err-bg: #fdecea; --warn: #8a5a00; --warn-bg: #fff4dc; --ok: #1d7a46; --ok-bg: #e6f4ec;
+  /* Light palette: warm stone background, white cards, graphite text and buttons, safety-yellow highlight. */
+  --bg: #F5F5F4; --card: #FFFFFF; --ink: #1C1917; --mute: #6B6560; --line: #E7E5E4;
+  --accent: #1C1917; --hi: #FACC15; --err: #b42318; --err-bg: #fdecea; --warn: #8a5a00; --warn-bg: #fff4dc; --ok: #1d7a46; --ok-bg: #e6f4ec;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0F172A; --card: #1E293B; --ink: #F1F5F9; --mute: #94A3B8; --line: #334155;
-    --accent: #93C5FD; --err: #ff8a80; --err-bg: #3a1f1d; --warn: #f3c56b; --warn-bg: #3a301b; --ok: #7fd3a1; --ok-bg: #1b3326;
+    --bg: #1C1917; --card: #292524; --ink: #F5F5F4; --mute: #A8A29E; --line: #44403C;
+    --accent: #FACC15; --hi: #FACC15; --err: #ff8a80; --err-bg: #3a1f1d; --warn: #f3c56b; --warn-bg: #3a301b; --ok: #7fd3a1; --ok-bg: #1b3326;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
-.top { border-bottom: 1px solid var(--line); padding: 28px 0 18px; margin-bottom: 24px; }
+.top { border-top: 6px solid var(--hi); border-bottom: 1px solid var(--line); padding: 28px 0 18px; margin-bottom: 24px; }
 h1 { margin: 0 0 4px; font-size: 1.8rem; letter-spacing: -0.02em; }
 h2 { font-size: 1.1rem; margin: 28px 0 10px; }
 h3 { font-size: 0.95rem; margin: 0 0 8px; }
@@ -22,15 +22,15 @@ h3 { font-size: 0.95rem; margin: 0 0 8px; }
 .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .inputs, .mapping-grid { grid-template-columns: 1fr !important; } }
 .drop { display: flex; flex-direction: column; gap: 4px; padding: 26px 20px; border: 2px dashed var(--line); border-radius: 10px; background: var(--card); cursor: pointer; transition: border-color .15s, background .15s; }
-.drop:hover, .drop.over { border-color: var(--accent); }
+.drop:hover, .drop.over { border-color: var(--hi); }
 .drop.loaded { border-style: solid; border-color: var(--ok); }
 .drop-title { font-weight: 600; }
 .drop-hint { color: var(--mute); font-size: 0.9rem; }
 .drop-file { font-size: 0.9rem; color: var(--ok); word-break: break-all; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 16px 0; }
-button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--card); cursor: pointer; }
-button.ghost { background: transparent; color: var(--accent); }
+button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--card); cursor: pointer; box-shadow: inset 0 -3px 0 var(--hi); }
+button.ghost { background: transparent; color: var(--accent); box-shadow: none; }
 button:focus-visible, input:focus-visible, select:focus-visible, .drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tol { color: var(--mute); font-size: 0.9rem; }
 .tol input { width: 64px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
@@ -70,6 +70,6 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--card); fo
 
 .title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .lang { display: flex; gap: 4px; }
-.lang button { padding: 4px 10px; font-size: 0.85rem; background: transparent; color: var(--mute); border-color: var(--line); }
+.lang button { box-shadow: none; padding: 4px 10px; font-size: 0.85rem; background: transparent; color: var(--mute); border-color: var(--line); }
 .lang button[aria-pressed="true"] { background: var(--accent); color: var(--card); border-color: var(--accent); }
-.foot a { color: var(--accent); }
+.foot a { color: var(--ink); text-decoration-color: var(--hi); text-decoration-thickness: 2px; }
