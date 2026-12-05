@@ -22,7 +22,7 @@ One wrong quantity or HS code between the invoice and the packing list can hold 
 ## How to use it
 
 1. Open the [live page](https://umutalaras.github.io/tradedoc-diff/), or download this repository and open `index.html` in any modern browser (Chrome, Edge, Firefox, Safari). No installation.
-2. Drop the commercial invoice and the packing list (`.xlsx` or `.csv`) into the two boxes.
+2. Drop the commercial invoice and the packing list (`.xlsx`, `.xls` or `.csv`) into the two boxes.
 3. Read the issues, check the line-by-line table, and download the report as CSV if you need to send it to the supplier.
 
 Not sure what to expect? Click **Try with sample documents**: the samples contain six deliberate mistakes.
@@ -37,17 +37,17 @@ Not sure what to expect? Click **Try with sample documents**: the samples contai
 
 ## Privacy
 
-Everything runs locally in your browser. The page has no server, no analytics and no external scripts, and its Content Security Policy blocks all network requests (`connect-src 'none'`), so your documents cannot be sent anywhere.
+Everything runs locally in your browser. The page has no server, no analytics and loads nothing from other websites, and its Content Security Policy blocks all network requests (`connect-src 'none'`), so your documents cannot be sent anywhere.
 
 ## Limitations
 
 - PDF documents are not supported yet. Export the table to Excel or CSV first.
-- Only the first worksheet of an `.xlsx` file is read. Old `.xls` files need to be saved as `.xlsx` or `.csv`.
+- Only the first worksheet of a workbook is read.
 - This is a checking aid, not a customs declaration. Always confirm against the original documents.
 
 ## Development
 
-No build step and no dependencies. The comparison logic lives in [`src/core.js`](src/core.js) and runs in both the browser and Node.
+No build step. `.xlsx` and `.csv` are read by our own code; old `.xls` files are read by [SheetJS](https://sheetjs.com) (Apache-2.0), bundled in `vendor/sheetjs/` and loaded only when an `.xls` file is opened. The comparison logic lives in [`src/core.js`](src/core.js) and runs in both the browser and Node.
 
 ```bash
 node tests/core.test.mjs

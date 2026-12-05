@@ -12,8 +12,29 @@
   async function readFile(file) {
     const name = file.name.toLowerCase();
     if (name.endsWith('.xlsx')) return globalThis.TradeDocXlsx.readXlsx(await file.arrayBuffer());
-    if (name.endsWith('.xls')) throw new Error('Old .xls files are not supported yet. Save the file as .xlsx or .csv and try again.');
+    if (name.endsWith('.xls')) return readXls(await file.arrayBuffer());
     return C.parseCSV(await file.text());
+  }
+
+  // Old Excel 97-2003 (.xls) files are read with SheetJS, bundled in vendor/ and loaded only when needed.
+  let sheetjs = null;
+  function loadSheetJS() {
+    if (globalThis.XLSX) return Promise.resolve(globalThis.XLSX);
+    if (!sheetjs) sheetjs = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/sheetjs/xlsx.full.min.js';
+      s.onload = () => resolve(globalThis.XLSX);
+      s.onerror = () => { sheetjs = null; reject(new Error('The .xls reader could not be loaded.')); };
+      document.head.appendChild(s);
+    });
+    return sheetjs;
+  }
+  async function readXls(buf) {
+    const X = await loadSheetJS();
+    const wb = X.read(new Uint8Array(buf), { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    if (!ws) throw new Error('No worksheet found in this file.');
+    return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
   }
 
   function setDoc(which, name, rows) {

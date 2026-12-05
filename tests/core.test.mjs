@@ -67,3 +67,17 @@ console.log('\nall tests passed');
   assert.deepEqual(its.map((i) => i.hs_code), ['6109.10', '0101.21', '61091000']);
   console.log('hs number tests passed');
 }
+
+// Old .xls files, read through the bundled SheetJS the same way the page does
+{
+  const X = require('../vendor/sheetjs/xlsx.full.min.js');
+  const read = (p) => {
+    const wb = X.read(readFileSync(new URL(p, import.meta.url)), { type: 'buffer' });
+    const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '', blankrows: true });
+    const t = C.detectTable(rows);
+    return C.extractItems(rows, t.headerRow, t.mapping);
+  };
+  const r = C.compare(read('../samples/commercial-invoice.xls'), read('../samples/packing-list.xls'));
+  assert.equal(r.issues.length, 6);
+  console.log('xls tests passed');
+}
