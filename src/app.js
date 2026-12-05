@@ -40,6 +40,8 @@
   function setDoc(which, name, rows) {
     const t = C.detectTable(rows);
     if (t.headerRow < 0) {
+      lastResult = null;
+      $('results').hidden = true;
       showError(`Could not find a table with recognisable column names in "${name}". Check that the file has a header row such as "Item No, Description, Qty".`);
       return;
     }
@@ -105,7 +107,15 @@
     if (!docs.invoice || !docs.packing) return;
     const inv = C.extractItems(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping);
     const pl = C.extractItems(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping);
-    if (!inv.length || !pl.length) { showError('One of the documents has no line items under its header row.'); return; }
+    const empty = [[inv, docs.invoice], [pl, docs.packing]].filter(([items]) => !items.length).map(([, d]) => `"${d.name}"`);
+    if (empty.length) {
+      // Never leave an older result on screen next to an error about the current files.
+      lastResult = null;
+      $('results').hidden = true;
+      showError(`No line items were found in ${empty.join(' and ')}. The table under the column headings is empty. This may be a blank template, or the items may be on another worksheet.`);
+      return;
+    }
+    hideError();
     const tol = parseFloat($('tolerance').value);
     lastResult = C.compare(inv, pl, { weightTolerancePct: isFinite(tol) ? tol : 0.5 });
     render(lastResult);
