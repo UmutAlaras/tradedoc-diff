@@ -79,7 +79,7 @@
   }
 
   // "1,234.50" / "1.234,50" / "1 234" / "12.5 kg" / "$1,000" -> number
-  function parseNumber(v) {
+  function parseNumber(v, style) {
     if (typeof v === 'number') return isFinite(v) ? v : null;
     if (v == null) return null;
     let s = String(v).trim();
@@ -97,7 +97,7 @@
       else s = s.replace(',', '.');
     } else if (lastDot > -1) {
       const parts = s.split('.');
-      if (parts.length > 2) s = s.replace(/\./g, '');
+      if (parts.length > 2 || (style === 'comma' && parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
     }
     const n = parseFloat(s);
     return isFinite(n) ? n : null;
@@ -114,10 +114,119 @@
   }
 
   const TOTAL_ROW = /^(sub ?total|grand total|total|totals|sum|toplam)\b/i;
+  const TABLE_TOTAL_ROW = /^(sub ?total|grand total|total|totals|sum|toplam)\s*:?\s*$/i;
+
+  function detectNumberStyle(rows, headerRow, mapping) {
+    let commas = 0, dots = 0;
+    const cols = Object.keys(mapping || {}).filter((f) => COMPARE_NUM.includes(f)).map((f) => mapping[f]);
+    for (let r = headerRow + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      if (TOTAL_ROW.test(String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim())) break;
+      const values = cols.length ? cols.map((c) => row[c]) : row;
+      for (const value of values) {
+        const s = String(value == null ? '' : value).trim();
+        if (/\d[\d.,]*,\d{1,2}(?:\D|$)/.test(s)) commas++;
+        if (/\d[\d.,]*\.\d{1,2}(?:\D|$)/.test(s)) dots++;
+      }
+    }
+    return commas > dots ? 'comma' : dots > commas ? 'dot' : null;
+  }
+
+  const DECLARED_LABELS = {
+    cartons: ['total packages', 'total cartons', 'total ctns', 'total ctn', 'total pkgs', 'total pkg', 'no of packages', 'number of packages'],
+    net_weight: ['total net weight', 'total net wt', 'net weight total'],
+    gross_weight: ['total gross weight', 'total gross wt', 'gross weight total'],
+    quantity: ['total quantity', 'total qty', 'total units', 'total pcs'],
+    subtotal: ['subtotal', 'sub total', 'total goods value'],
+    total_amount: ['total invoice value', 'invoice total', 'total amount', 'total value'],
+    freight: ['freight & insurance', 'freight and insurance', 'freight', 'shipping cost'],
+    insurance: ['insurance']
+  };
+  const TOTAL_FIELDS = ['cartons', 'net_weight', 'gross_weight', 'quantity', 'subtotal', 'total_amount', 'freight', 'insurance'];
+
+  function labelMatch(text, label) {
+    const escaped = label.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s.]*');
+    return new RegExp('(?:^|[^a-z0-9])' + escaped + '(?=$|[^a-z0-9])', 'i').exec(text);
+  }
+
+  function extractAfterLabel(text, match, style) {
+    const tail = text.slice(match.index + match[0].length).replace(/^[\s:：#-]+/, '');
+    const number = /[-+]?\d[\d.,]*/.exec(tail);
+    return number ? parseNumber(number[0], style) : null;
+  }
+
+  function extractDeclaredTotals(rows, headerRow, mapping) {
+    const totals = {};
+    const style = detectNumberStyle(rows, headerRow == null ? -1 : headerRow, mapping || {});
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const first = row.find((c) => String(c == null ? '' : c).trim() !== '');
+      if (r > headerRow && TABLE_TOTAL_ROW.test(String(first == null ? '' : first).trim()) && mapping) {
+        const fieldMap = { cartons: 'cartons', net_weight: 'net_weight', gross_weight: 'gross_weight', quantity: 'quantity', amount: 'subtotal' };
+        for (const [field, target] of Object.entries(fieldMap)) {
+          if (mapping[field] != null) {
+            const n = parseNumber(row[mapping[field]], style);
+            if (n != null) totals[target] = n;
+          }
+        }
+      }
+      const text = row.map((c) => String(c == null ? '' : c)).join(' ').trim();
+      if (!text) continue;
+      for (const field of TOTAL_FIELDS) {
+        if (totals[field] != null) continue;
+        const labels = DECLARED_LABELS[field];
+        for (const label of labels) {
+          const match = labelMatch(text, label);
+          if (!match) continue;
+          const n = extractAfterLabel(text, match, style);
+          if (n != null) { totals[field] = n; break; }
+        }
+      }
+    }
+    if (totals.total_amount == null && totals.subtotal != null) totals.amount = totals.subtotal;
+    else if (totals.total_amount != null) totals.amount = totals.total_amount;
+    return totals;
+  }
+
+  const REFERENCE_LABELS = {
+    invoice_number: ['ref invoice no', 'ref invoice number', 'invoice no', 'invoice number', 'invoice #'],
+    purchase_order: ['purchase order number', 'purchase order no', 'purchase order #', 'po number', 'po no', 'po #', 'purchase order'],
+    transport_reference: ['air waybill', 'awb no', 'awb number', 'awb', 'bill of lading', 'b/l no', 'bl no', 'b/l number', 'bl number']
+  };
+
+  function extractReferences(rows, headerRow) {
+    const refs = {};
+    for (const row of rows) {
+      const cells = (row || []).map((c) => String(c == null ? '' : c).trim()).filter(Boolean);
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        for (const [field, labels] of Object.entries(REFERENCE_LABELS)) {
+          if (refs[field]) continue;
+          for (const label of labels) {
+            const match = labelMatch(cell, label);
+            if (!match) continue;
+            let value = cell.slice(match.index + match[0].length).replace(/^[\s:：#-]+/, '').trim();
+            if (!value) value = cells[i + 1] || '';
+            if (value) refs[field] = value.replace(/^[\s:：#-]+/, '').trim();
+            break;
+          }
+        }
+      }
+    }
+    return refs;
+  }
+
+  function unitIn(value) {
+    const m = /\b(PCS?|PIECES?|DOZ|DOZEN|SETS?|KG|KGS|G|GRAMS?|LBS?|LB)\b/i.exec(String(value == null ? '' : value));
+    if (!m) return '';
+    const u = m[1].toUpperCase();
+    return ({ PC: 'PCS', PIECE: 'PCS', PIECES: 'PCS', KGS: 'KG', LB: 'LBS', LBS: 'LBS', DOZEN: 'DOZ', SET: 'SETS' })[u] || u;
+  }
 
   // Turn raw rows into line items using the mapping. Stops at the totals row.
   function extractItems(rows, headerRow, mapping, rowRefs) {
     const items = [];
+    const style = detectNumberStyle(rows, headerRow, mapping);
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const get = (f) => (mapping[f] != null ? row[mapping[f]] : undefined);
@@ -128,8 +237,14 @@
       for (const f of Object.keys(mapping)) {
         const raw = get(f);
         if (f === 'hs_code' && typeof raw === 'number') item[f] = hsFromNumber(raw);
-        else item[f] = COMPARE_NUM.includes(f) ? parseNumber(raw) : (raw == null ? '' : String(raw).trim());
+        else item[f] = COMPARE_NUM.includes(f) ? parseNumber(raw, style) : (raw == null ? '' : String(raw).trim());
       }
+      item._units = {
+        quantity: unitIn(get('quantity')) || unitIn(item.unit),
+        cartons: unitIn(get('cartons')),
+        net_weight: unitIn(get('net_weight')),
+        gross_weight: unitIn(get('gross_weight'))
+      };
       // A line item needs an identifier or a quantity, and at least one number.
       // Notes under a table ("Country of origin: Turkey", "Marks: ...") have no numbers and are skipped.
       const hasId = (item.sku && item.sku !== '') || (item.description && item.description !== '');
@@ -166,6 +281,8 @@
 
   // Choose how to pair lines: by SKU, else by description, else by line order.
   function chooseKey(a, b) {
+    const lineNumberSkus = (items) => items.length && items.every((it) => /^\d+$/.test(String(it.sku || '').trim()) && Number(it.sku) > 0 && Number(it.sku) <= 20);
+    if (lineNumberSkus(a) && lineNumberSkus(b) && a.every((it) => it.description) && b.every((it) => it.description)) return 'description';
     const ok = (items, f) => items.length && items.every((it) => normKey(it[f]) !== '');
     if (ok(a, 'sku') && ok(b, 'sku')) return 'sku';
     if (ok(a, 'description') && ok(b, 'description')) return 'description';
@@ -185,7 +302,9 @@
     const tolPct = (opts && opts.weightTolerancePct != null) ? opts.weightTolerancePct : 0.5;
     const key = chooseKey(invoice, packing);
     const issues = [];
+    const notices = [];
     const add = (severity, code, params, ref) => issues.push({ severity, type: code, code, params, message: MESSAGES.en(code, params), ref: ref || null });
+    const note = (code, params) => notices.push({ severity: 'info', type: code, code, params, message: MESSAGES.en(code, params), ref: null });
 
     // Group by key (the same SKU can appear on several lines).
     const group = (items) => {
@@ -207,6 +326,7 @@
         if (!lines.length) return null;
         const out = Object.assign({}, lines[0]);
         for (const f of COMPARE_NUM) out[f] = lines.some((l) => l[f] != null) ? sum(lines, f) : null;
+        out._units = Object.assign({}, lines[0]._units || {});
         out.rows = lines.map((l) => l.row);
         return out;
       };
@@ -222,6 +342,12 @@
 
       for (const f of COMPARE_NUM) {
         if (a[f] == null || b[f] == null) continue;
+        const ua = a._units && a._units[f], ub = b._units && b._units[f];
+        if (ua && ub && ua !== ub && ['quantity', 'net_weight', 'gross_weight'].includes(f)) {
+          pair.diffs[f] = true;
+          add('warning', 'units_differ', { label: String(label), aUnit: ua, bUnit: ub }, k);
+          continue;
+        }
         const isWeight = f === 'net_weight' || f === 'gross_weight';
         const same = isWeight ? closeEnough(a[f], b[f], tolPct) : closeEnough(a[f], b[f], 0);
         if (!same) {
@@ -231,6 +357,7 @@
       }
       for (const f of COMPARE_TEXT) {
         if (key === f) continue;
+        if (f === 'unit' && a._units && b._units && a._units.quantity && b._units.quantity && a._units.quantity !== b._units.quantity) continue;
         const va = a[f], vb = b[f];
         if (va == null || vb == null || va === '' || vb === '') continue;
         const same = f === 'hs_code' ? hsSame(va, vb) : normText(va) === normText(vb);
@@ -257,13 +384,59 @@
     });
 
     const totals = {};
+    const declared = (opts && opts.declaredTotals) || {};
+    const lineTotals = {};
     for (const f of ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount']) {
-      totals[f] = { invoice: sum(invoice, f), packing: sum(packing, f) };
+      lineTotals[f] = { invoice: sum(invoice, f), packing: sum(packing, f) };
+      const declaredField = f === 'amount' ? 'amount' : f;
+      totals[f] = {
+        invoice: lineTotals[f].invoice != null ? lineTotals[f].invoice : declared.invoice && declared.invoice[declaredField] != null ? declared.invoice[declaredField] : null,
+        packing: lineTotals[f].packing != null ? lineTotals[f].packing : declared.packing && declared.packing[declaredField] != null ? declared.packing[declaredField] : null
+      };
+    }
+
+    for (const f of ['cartons', 'net_weight', 'gross_weight', 'quantity']) {
+      const invDeclared = declared.invoice && declared.invoice[f];
+      const packDeclared = declared.packing && declared.packing[f];
+      const invLine = lineTotals[f].invoice, packLine = lineTotals[f].packing;
+      if (invDeclared != null && (packDeclared != null || packLine != null) && (invLine == null || packLine == null)) {
+        const compareValue = packDeclared != null ? packDeclared : packLine;
+        const same = f.endsWith('weight') ? closeEnough(invDeclared, compareValue, tolPct) : closeEnough(invDeclared, compareValue, 0);
+        if (!same) add('error', 'declared_total_mismatch', { field: f, a: invDeclared, b: compareValue });
+      }
+      for (const [doc, declaredValue, lineValue] of [['invoice', invDeclared, invLine], ['packing', packDeclared, packLine]]) {
+        if (declaredValue == null || lineValue == null) continue;
+        const same = f.endsWith('weight') ? closeEnough(declaredValue, lineValue, tolPct) : closeEnough(declaredValue, lineValue, 0);
+        if (!same) add('warning', 'declared_vs_lines', { doc, field: f, declared: declaredValue, lines: lineValue });
+      }
+      if (['cartons', 'net_weight', 'gross_weight'].includes(f) && ((invDeclared == null && invLine == null) || (packDeclared == null && packLine == null))) {
+        const missing = invDeclared == null && invLine == null ? 'invoice' : 'packing';
+        note('total_not_found', { field: f, doc: missing });
+      }
+    }
+
+    const refsA = (opts && opts.references && opts.references.invoice) || {};
+    const refsB = (opts && opts.references && opts.references.packing) || {};
+    for (const field of ['invoice_number', 'purchase_order', 'transport_reference']) {
+      const a = refsA[field], b = refsB[field];
+      if (a && b && normKey(a) !== normKey(b)) add('error', 'reference_mismatch', { field, a, b });
+    }
+
+    for (const [doc, docTotals, lineAmount] of [
+      ['invoice', declared.invoice || {}, lineTotals.amount.invoice],
+      ['packing', declared.packing || {}, lineTotals.amount.packing]
+    ]) {
+      if (docTotals.subtotal != null && lineAmount != null && !closeEnough(docTotals.subtotal, lineAmount, 0))
+        add('warning', 'amount_arithmetic', { doc, check: 'lines', a: lineAmount, b: docTotals.subtotal });
+      if (docTotals.total_amount != null && docTotals.subtotal != null) {
+        const expected = docTotals.subtotal + (docTotals.freight || 0) + (docTotals.insurance || 0);
+        if (!closeEnough(expected, docTotals.total_amount, 0)) add('warning', 'amount_arithmetic', { doc, check: 'invoice', a: expected, b: docTotals.total_amount });
+      }
     }
 
     const order = { error: 0, warning: 1, info: 2 };
     issues.sort((x, y) => order[x.severity] - order[y.severity]);
-    return { key, pairs, issues, totals };
+    return { key, pairs, issues, notices, totals };
   }
 
   function hsSame(a, b) {
@@ -301,7 +474,15 @@
     math: (p, f) => `Invoice ${rowEN(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
     net_gt_gross: (p, f) => `Packing list ${rowEN(p.row)}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
     hs_short: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has fewer than 6 digits.`,
-    hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has an unusual length (${p.digits} digits).`
+    hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has an unusual length (${p.digits} digits).`,
+    declared_total_mismatch: (p, f) => `Total ${FIELD_LABELS[p.field].toLowerCase()}: ${f(p.a)} on the invoice, ${f(p.b)} on the packing list.`,
+    declared_vs_lines: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} declared ${FIELD_LABELS[p.field].toLowerCase()} (${f(p.declared)}) does not match the line sum (${f(p.lines)}).`,
+    total_not_found: (p) => `${FIELD_LABELS[p.field]}: not found on the ${p.doc}, not checked.`,
+    units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
+    reference_mismatch: (p) => `${p.field === 'invoice_number' ? 'Invoice number' : p.field === 'purchase_order' ? 'Purchase order' : 'AWB / B/L number'} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
+    amount_arithmetic: (p, f) => p.check === 'lines'
+      ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} line amounts total ${f(p.a)}, but the subtotal says ${f(p.b)}.`
+      : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} subtotal, freight and insurance total ${f(p.a)}, but the document total says ${f(p.b)}.`
   };
   const MESSAGES = { en: (code, params) => EN[code](params, (n) => fmt(n, 'en-US')) };
 
@@ -330,6 +511,6 @@
     return rows;
   }
 
-  root.TradeDocCore = { FIELDS, FIELD_LABELS, MESSAGES_EN: EN, detectTable, mapColumns, headerScore, extractItems, rowRef, rowsRef, compare, parseNumber, parseCSV, fmt };
+  root.TradeDocCore = { FIELDS, FIELD_LABELS, MESSAGES_EN: EN, detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle, rowRef, rowsRef, compare, parseNumber, parseCSV, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -4,7 +4,7 @@
 
 **[▶ Try it now](https://umutalaras.github.io/tradedoc-diff/)** — no sign-up, no install. Click *Try with sample documents* to see it find six mistakes.
 
-> **New in v2.0:** PDF support. Drop the invoice and packing list as PDFs, just as they arrive by email. See [CHANGELOG](CHANGELOG.md).
+> **New in v2.1:** Checks declared totals and document references, handles European number formats, and flags unit differences. See [CHANGELOG](CHANGELOG.md).
 
 One wrong quantity or HS code between the invoice and the packing list can hold a shipment at customs, trigger a fine, or start a week of emails with the supplier. TradeDoc Diff compares the two documents line by line and tells you exactly where they disagree, before anyone else finds it.
 
@@ -18,8 +18,11 @@ One wrong quantity or HS code between the invoice and the packing list can hold 
 | Weight mismatches (with a tolerance you set) | Net weight differs by more than 0.5% |
 | Net weight higher than gross weight | Net 30 kg, gross 28.5 kg |
 | Invoice arithmetic | 150 × 4.00 = 600, but the line says 620 |
+| Declared totals | Total cartons, net and gross weights, quantity and invoice value, including summaries below the table |
+| Document references | Invoice number, purchase order and AWB / B/L references |
+| Unit differences | Flags different quantity or weight units for a manual check |
 | Suspicious HS codes | Fewer than 6 digits |
-| Totals | Total quantity, cartons, net and gross weight side by side |
+| Totals | Line sums and declared quantity, cartons, net and gross weight, plus invoice amounts |
 
 ## How to use it
 
@@ -34,7 +37,7 @@ Not sure what to expect? Click **Try with sample documents**: the samples contai
 - **Finds the table on its own.** Title blocks, addresses and invoice numbers above the table are skipped.
 - **Understands common column names.** `Qty`, `Quantity`, `Pcs`; `N.W. (kg)`, `Net weight`; `HS Code`, `HTS`, `Tariff code`, and many more. If a column is detected wrong, fix it under *Columns detected*.
 - **Matches lines sensibly.** By item number / SKU when both documents have one, otherwise by description, otherwise by line order. Repeated SKUs are added together.
-- **Reads numbers in any format.** `1,234.50`, `1.234,50`, `12,5`, `12.5 kg`, `$1,000`.
+- **Reads numbers in any format.** `1,234.50`, `1.234,50`, `12,5`, `12.5 kg`, `$1,000`; comma-decimal documents treat `1.000` as one thousand.
 - **Reads text PDFs.** PDFs exported from Excel, an ERP or an invoicing system are rebuilt into a table from the position of the words: columns are placed under their headings, headings and descriptions that wrap onto two lines are joined, and repeated page headers and "Page 1 of 2" lines are skipped. Issues point to the page and line.
 - **Repairs HS codes that Excel damaged.** Excel turns `6109.10` into `6109.1` and `0101.21` into `101.21`; TradeDoc Diff restores them.
 

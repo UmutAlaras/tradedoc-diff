@@ -181,7 +181,17 @@
     if (empty.length) { clearResults(); showError('err_empty', [empty.join(' ' + T().and + ' ')]); return; }
     hideError();
     const tol = parseFloat($('tolerance').value);
-    lastResult = C.compare(inv, pl, { weightTolerancePct: isFinite(tol) ? tol : 0.5 });
+    lastResult = C.compare(inv, pl, {
+      weightTolerancePct: isFinite(tol) ? tol : 0.5,
+      declaredTotals: {
+        invoice: C.extractDeclaredTotals(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping),
+        packing: C.extractDeclaredTotals(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping)
+      },
+      references: {
+        invoice: C.extractReferences(docs.invoice.rows, docs.invoice.headerRow),
+        packing: C.extractReferences(docs.packing.rows, docs.packing.headerRow)
+      }
+    });
     render(lastResult);
   }
 
@@ -194,8 +204,9 @@
       ? `<span class="pill ok">${esc(t.no_diff)}</span>`
       : `${errs ? `<span class="pill err">${esc(t.errors(errs))}</span>` : ''}${warns ? `<span class="pill warn">${esc(t.warnings(warns))}</span>` : ''}<span class="pill">${esc(t.compared(r.pairs.length))}</span>`;
 
-    $('issues').innerHTML = r.issues.length
-      ? r.issues.map((i) => `<li class="${i.severity}"><span class="sev">${esc(t['sev_' + i.severity])}</span>${esc(message(i))}</li>`).join('')
+    const displayedIssues = r.issues.concat(r.notices || []);
+    $('issues').innerHTML = displayedIssues.length
+      ? displayedIssues.map((i) => `<li class="${i.severity}"><span class="sev">${esc(t['sev_' + i.severity])}</span>${esc(message(i))}</li>`).join('')
       : `<li>${esc(t.nothing)}</li>`;
 
     const tf = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'];

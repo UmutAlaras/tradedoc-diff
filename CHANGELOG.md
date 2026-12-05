@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0 — 2026-12-05
+
+- Checks declared package, weight and invoice totals, document references, number formats and item units.
+- Matches line-numbered item columns by description and reports totals that cannot be checked.
+
 ## 2.0.0 — 2026-12-05
 
 - **PDF support.** Commercial invoices and packing lists can now be dropped as PDFs. Text PDFs (exported from Excel, an ERP or an invoicing system) are rebuilt into a table from the position of the words. Two-line headings and wrapped descriptions are joined; tables over several pages, repeated page headers and page numbers are handled.
