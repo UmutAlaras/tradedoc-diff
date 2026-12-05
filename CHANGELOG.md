@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0 — 2026-12-05
+
+- Correctly combines repeated items, flags ambiguous numbers and incomplete checks, and exports a text-safe Excel report.
+- Adds file-size and PDF-page limits, keyboard access, and clearer file errors.
+
 ## 2.1.0 — 2026-12-05
 
 - Checks declared package, weight and invoice totals, document references, number formats and item units.

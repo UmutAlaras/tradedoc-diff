@@ -26,6 +26,9 @@
   // Fields compared between the two documents when both have them.
   const COMPARE_TEXT = ['description', 'hs_code', 'unit', 'origin'];
   const COMPARE_NUM = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'unit_price', 'amount'];
+  const ADDITIVE_NUM = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'];
+  const MAX_FILE_SIZE = 25 * 1024 * 1024;
+  const MAX_PDF_PAGES = 50;
 
   function normHeader(s) {
     return String(s == null ? '' : s).toLowerCase()
@@ -155,9 +158,9 @@
     return number ? parseNumber(number[0], style) : null;
   }
 
-  function extractDeclaredTotals(rows, headerRow, mapping) {
+  function extractDeclaredTotals(rows, headerRow, mapping, styleOverride) {
     const totals = {};
-    const style = detectNumberStyle(rows, headerRow == null ? -1 : headerRow, mapping || {});
+    const style = styleOverride || detectNumberStyle(rows, headerRow == null ? -1 : headerRow, mapping || {});
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r] || [];
       const first = row.find((c) => String(c == null ? '' : c).trim() !== '');
@@ -224,9 +227,9 @@
   }
 
   // Turn raw rows into line items using the mapping. Stops at the totals row.
-  function extractItems(rows, headerRow, mapping, rowRefs) {
+  function extractItems(rows, headerRow, mapping, rowRefs, styleOverride) {
     const items = [];
-    const style = detectNumberStyle(rows, headerRow, mapping);
+    const style = styleOverride || detectNumberStyle(rows, headerRow, mapping);
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const get = (f) => (mapping[f] != null ? row[mapping[f]] : undefined);
@@ -254,6 +257,34 @@
       items.push(item);
     }
     return items;
+  }
+
+  function hasAmbiguousNumbers(rows, headerRow, mapping) {
+    if (detectNumberStyle(rows, headerRow, mapping)) return false;
+    const cols = Object.keys(mapping || {}).filter((f) => COMPARE_NUM.includes(f)).map((f) => mapping[f]);
+    for (let r = headerRow + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      if (TOTAL_ROW.test(String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim())) break;
+      const values = cols.length ? cols.map((c) => row[c]) : row;
+      if (values.some((v) => /^\s*\d{1,3}(?:\.\d{3})+\s*$/.test(String(v == null ? '' : v)))) return true;
+    }
+    return false;
+  }
+
+  function clearDocument(state, which) {
+    state[which] = null;
+    return state;
+  }
+
+  const isFileSizeAllowed = (size) => Number.isFinite(size) && size <= MAX_FILE_SIZE;
+  const isPdfPageCountAllowed = (count) => Number.isInteger(count) && count > 0 && count <= MAX_PDF_PAGES;
+  function summaryState(result) {
+    const issues = (result.issues || []).filter((issue) => issue.severity === 'error' || issue.severity === 'warning').length;
+    const notices = (result.notices || []).length;
+    return {
+      state: issues ? 'issues' : notices ? 'incomplete' : 'clean',
+      issues, notices, noticeSummary: issues ? 'count' : notices ? 'no_diff' : 'none'
+    };
   }
 
   // Excel stores "6109.10" as the number 6109.1 and "0101.21" as 101.21. Restore the digits.
@@ -325,7 +356,7 @@
       const merge = (lines) => {
         if (!lines.length) return null;
         const out = Object.assign({}, lines[0]);
-        for (const f of COMPARE_NUM) out[f] = lines.some((l) => l[f] != null) ? sum(lines, f) : null;
+        for (const f of ADDITIVE_NUM) out[f] = lines.some((l) => l[f] != null) ? sum(lines, f) : null;
         out._units = Object.assign({}, lines[0]._units || {});
         out.rows = lines.map((l) => l.row);
         return out;
@@ -336,6 +367,11 @@
       if (key === 'sku' && any.description) label += ' · ' + any.description;
       const pair = { key: k, label: String(label), invoice: a, packing: b, diffs: {} };
       pairs.push(pair);
+
+      for (const [doc, lines] of [['invoice', la], ['packing', lb]]) {
+        const prices = new Set(lines.map((line) => line.unit_price).filter((price) => price != null));
+        if (prices.size > 1) add('warning', 'mixed_unit_price', { label: String(label), doc }, k);
+      }
 
       if (!a) { add('error', 'missing_on_invoice', { label: String(label), rows: b.rows }, k); continue; }
       if (!b) { add('error', 'missing_on_packing', { label: String(label), rows: a.rows }, k); continue; }
@@ -410,7 +446,9 @@
         if (!same) add('warning', 'declared_vs_lines', { doc, field: f, declared: declaredValue, lines: lineValue });
       }
       if (['cartons', 'net_weight', 'gross_weight'].includes(f) && ((invDeclared == null && invLine == null) || (packDeclared == null && packLine == null))) {
-        const missing = invDeclared == null && invLine == null ? 'invoice' : 'packing';
+        const invoiceMissing = invDeclared == null && invLine == null;
+        const packingMissing = packDeclared == null && packLine == null;
+        const missing = invoiceMissing && packingMissing ? 'either' : invoiceMissing ? 'invoice' : 'packing';
         note('total_not_found', { field: f, doc: missing });
       }
     }
@@ -421,6 +459,9 @@
       const a = refsA[field], b = refsB[field];
       if (a && b && normKey(a) !== normKey(b)) add('error', 'reference_mismatch', { field, a, b });
     }
+
+    for (const doc of (opts && opts.ambiguousNumberDocs) || [])
+      add('warning', 'ambiguous_number', { doc });
 
     for (const [doc, docTotals, lineAmount] of [
       ['invoice', declared.invoice || {}, lineTotals.amount.invoice],
@@ -436,7 +477,7 @@
 
     const order = { error: 0, warning: 1, info: 2 };
     issues.sort((x, y) => order[x.severity] - order[y.severity]);
-    return { key, pairs, issues, notices, totals };
+    return { key, pairs, issues, notices, totals, declaredTotals: declared };
   }
 
   function hsSame(a, b) {
@@ -477,7 +518,11 @@
     hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has an unusual length (${p.digits} digits).`,
     declared_total_mismatch: (p, f) => `Total ${FIELD_LABELS[p.field].toLowerCase()}: ${f(p.a)} on the invoice, ${f(p.b)} on the packing list.`,
     declared_vs_lines: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} declared ${FIELD_LABELS[p.field].toLowerCase()} (${f(p.declared)}) does not match the line sum (${f(p.lines)}).`,
-    total_not_found: (p) => `${FIELD_LABELS[p.field]}: not found on the ${p.doc}, not checked.`,
+    total_not_found: (p) => p.doc === 'either'
+      ? `${FIELD_LABELS[p.field]}: not found in either document, not checked.`
+      : `${FIELD_LABELS[p.field]}: not found on the ${p.doc === 'invoice' ? 'invoice' : 'packing list'}, not checked.`,
+    mixed_unit_price: (p) => `"${p.label}" has different unit prices on several lines in the ${p.doc}; the first price is used.`,
+    ambiguous_number: (p) => `Numbers like 1.234 are ambiguous in the ${p.doc}; checked as 1.234. Fix the decimal style if this is wrong.`,
     units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
     reference_mismatch: (p) => `${p.field === 'invoice_number' ? 'Invoice number' : p.field === 'purchase_order' ? 'Purchase order' : 'AWB / B/L number'} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     amount_arithmetic: (p, f) => p.check === 'lines'
@@ -511,6 +556,11 @@
     return rows;
   }
 
-  root.TradeDocCore = { FIELDS, FIELD_LABELS, MESSAGES_EN: EN, detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle, rowRef, rowsRef, compare, parseNumber, parseCSV, fmt };
+  root.TradeDocCore = {
+    FIELDS, FIELD_LABELS, MESSAGES_EN: EN, MAX_FILE_SIZE, MAX_PDF_PAGES,
+    detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle,
+    hasAmbiguousNumbers, clearDocument, isFileSizeAllowed, isPdfPageCountAllowed, summaryState,
+    rowRef, rowsRef, compare, parseNumber, parseCSV, fmt
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

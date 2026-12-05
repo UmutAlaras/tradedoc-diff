@@ -92,6 +92,11 @@
     }
     const pages = [];
     try {
+      if (!C.isPdfPageCountAllowed(doc.numPages)) {
+        const error = new Error('PDF exceeds the page limit.');
+        error.code = 'pdf_too_many_pages';
+        throw error;
+      }
       for (let i = 1; i <= doc.numPages; i++) {
         const tc = await (await doc.getPage(i)).getTextContent();
         pages.push(globalThis.TradeDocPdf.wordsFromTextContent(tc.items));
@@ -100,9 +105,18 @@
     return globalThis.TradeDocPdf.pagesToRows(pages);
   }
 
+  function resetDoc(which) {
+    C.clearDocument(docs, which);
+    const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
+    drop.classList.remove('loaded');
+    drop.querySelector('.drop-file').textContent = '';
+    $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
+  }
+
   function setDoc(which, name, rows, refs) {
+    resetDoc(which);
     const t = C.detectTable(rows);
-    if (t.headerRow < 0) { clearResults(); showError('err_no_table', [name]); return; }
+    if (t.headerRow < 0) { clearResults(); renderMapping(); showError('err_no_table', [name]); return; }
     docs[which] = { name, rows, refs, headerRow: t.headerRow, mapping: t.mapping, headers: t.headers };
     $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
     const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
@@ -113,7 +127,15 @@
   }
 
   async function handleFile(which, file) {
+    resetDoc(which);
+    clearResults();
+    renderMapping();
+    hideError();
     try {
+      if (!C.isFileSizeAllowed(file.size)) {
+        showError('err_file_too_large', [file.name]);
+        return;
+      }
       const data = await readFile(file);
       if (Array.isArray(data)) setDoc(which, file.name, data);
       else setDoc(which, file.name, data.rows, data.refs);
@@ -121,6 +143,8 @@
       clearResults();
       if (e && e.code === 'pdf_no_text') showError('err_pdf_scanned', [file.name]);
       else if (e && e.code === 'pdf_password') showError('err_pdf_password', [file.name]);
+      else if (e && e.code === 'pdf_too_many_pages') showError('err_pdf_pages', [file.name]);
+      else if (e && e.code === 'xlsx_entry_too_large') showError('err_xlsx_entry_large', [file.name]);
       else showError('err_read', [file.name, e.message]);
     }
   }
@@ -128,7 +152,15 @@
   document.querySelectorAll('.drop').forEach((el) => {
     const which = el.dataset.doc;
     const input = el.querySelector('input');
-    input.addEventListener('change', () => input.files[0] && handleFile(which, input.files[0]));
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      if (file) await handleFile(which, file);
+      input.value = '';
+    });
+    el.addEventListener('click', (e) => { if (e.target !== input) input.click(); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+    });
     el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('over'); });
     el.addEventListener('dragleave', () => el.classList.remove('over'));
     el.addEventListener('drop', (e) => {
@@ -144,6 +176,7 @@
     setDoc('packing', s.packing.name, C.parseCSV(s.packing.text));
   });
   $('tolerance').addEventListener('input', run);
+  $('number-style').addEventListener('change', run);
 
   function showError(key, args) { errorState = { key, args }; drawError(); }
   function drawError() { const e = $('error'); e.textContent = T()[errorState.key](...errorState.args); e.hidden = false; }
@@ -175,17 +208,25 @@
   function run(keepMapping) {
     if (keepMapping !== true) renderMapping();
     if (!docs.invoice || !docs.packing) return;
-    const inv = C.extractItems(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, docs.invoice.refs);
-    const pl = C.extractItems(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, docs.packing.refs);
+    const selectedStyle = $('number-style').value;
+    const styleOverride = selectedStyle === 'auto' ? null : selectedStyle;
+    const inv = C.extractItems(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, docs.invoice.refs, styleOverride);
+    const pl = C.extractItems(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, docs.packing.refs, styleOverride);
     const empty = [[inv, docs.invoice], [pl, docs.packing]].filter(([items]) => !items.length).map(([, d]) => `"${d.name}"`);
     if (empty.length) { clearResults(); showError('err_empty', [empty.join(' ' + T().and + ' ')]); return; }
     hideError();
     const tol = parseFloat($('tolerance').value);
+    const ambiguousNumberDocs = selectedStyle === 'auto'
+      ? [['invoice', docs.invoice], ['packing', docs.packing]]
+        .filter(([, d]) => C.hasAmbiguousNumbers(d.rows, d.headerRow, d.mapping))
+        .map(([doc]) => doc)
+      : [];
     lastResult = C.compare(inv, pl, {
       weightTolerancePct: isFinite(tol) ? tol : 0.5,
+      ambiguousNumberDocs,
       declaredTotals: {
-        invoice: C.extractDeclaredTotals(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping),
-        packing: C.extractDeclaredTotals(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping)
+        invoice: C.extractDeclaredTotals(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, styleOverride),
+        packing: C.extractDeclaredTotals(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, styleOverride)
       },
       references: {
         invoice: C.extractReferences(docs.invoice.rows, docs.invoice.headerRow),
@@ -198,11 +239,12 @@
   function render(r) {
     const t = T();
     $('results').hidden = false;
+    const state = C.summaryState(r);
     const errs = r.issues.filter((i) => i.severity === 'error').length;
     const warns = r.issues.filter((i) => i.severity === 'warning').length;
-    $('summary').innerHTML = (errs + warns === 0)
+    $('summary').innerHTML = state.state === 'clean'
       ? `<span class="pill ok">${esc(t.no_diff)}</span>`
-      : `${errs ? `<span class="pill err">${esc(t.errors(errs))}</span>` : ''}${warns ? `<span class="pill warn">${esc(t.warnings(warns))}</span>` : ''}<span class="pill">${esc(t.compared(r.pairs.length))}</span>`;
+      : `${errs ? `<span class="pill err">${esc(t.errors(errs))}</span>` : ''}${warns ? `<span class="pill warn">${esc(t.warnings(warns))}</span>` : ''}${state.notices ? `<span class="pill">${esc(state.noticeSummary === 'no_diff' ? t.no_diff_notices(state.notices) : t.notices_count(state.notices))}</span>` : ''}<span class="pill">${esc(t.compared(r.pairs.length))}</span>`;
 
     const displayedIssues = r.issues.concat(r.notices || []);
     $('issues').innerHTML = displayedIssues.length
@@ -211,13 +253,13 @@
 
     const tf = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'];
     const tol = parseFloat($('tolerance').value) || 0;
-    $('totals').innerHTML = `<tr><th></th><th>${esc(t.invoice)}</th><th>${esc(t.packing)}</th></tr>` + tf
+    $('totals').innerHTML = `<caption class="sr-only">${esc(t.totals)}</caption><tr><th scope="col"></th><th scope="col">${esc(t.invoice)}</th><th scope="col">${esc(t.packing)}</th></tr>` + tf
       .filter((f) => r.totals[f].invoice != null || r.totals[f].packing != null)
       .map((f) => {
         const a = r.totals[f].invoice, b = r.totals[f].packing;
         const isW = f.endsWith('weight');
         const bad = a != null && b != null && Math.abs(a - b) > (isW ? Math.max(Math.abs(a), Math.abs(b)) * tol / 100 : 0) + 1e-9;
-        return `<tr><th>${esc(fieldLabel(f))}</th><td class="num${bad ? ' bad' : ''}">${num(a)}</td><td class="num${bad ? ' bad' : ''}">${num(b)}</td></tr>`;
+        return `<tr><th scope="row">${esc(fieldLabel(f))}</th><td class="num${bad ? ' bad' : ''}">${num(a)}</td><td class="num${bad ? ' bad' : ''}">${num(b)}</td></tr>`;
       }).join('');
 
     $('match-note').textContent = t.match_note(t.match_by[r.key]);
@@ -230,33 +272,44 @@
       const isNum = typeof a === 'number' || typeof b === 'number';
       return `<td class="${isNum ? 'num' : ''}${p.diffs[f] ? ' bad' : ''}">${show(a)}<span class="sub">${show(b)}</span></td>`;
     };
-    $('lines').innerHTML = `<tr><th>${esc(t.item)}</th>${cols.map((f) => `<th>${esc(fieldLabel(f))}</th>`).join('')}</tr>` +
+    $('lines').innerHTML = `<caption class="sr-only">${esc(t.lines)}</caption><tr><th scope="col">${esc(t.item)}</th>${cols.map((f) => `<th scope="col">${esc(fieldLabel(f))}</th>`).join('')}</tr>` +
       r.pairs.map((p) => {
         const missing = !p.invoice ? t.not_on_invoice : !p.packing ? t.not_on_packing : '';
-        return `<tr class="${missing ? 'missing' : ''}"><td>${esc(p.label)}${missing ? `<span class="sub">${esc(missing)}</span>` : ''}</td>${cols.map((f) => cell(p, f)).join('')}</tr>`;
+        return `<tr class="${missing ? 'missing' : ''}"><th scope="row">${esc(p.label)}${missing ? `<span class="sub">${esc(missing)}</span>` : ''}</th>${cols.map((f) => cell(p, f)).join('')}</tr>`;
       }).join('');
   }
 
   // ---------- export ----------
-  $('export').addEventListener('click', () => {
+  $('export').addEventListener('click', async () => {
     if (!lastResult) return;
     const t = T();
-    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const lines = [t.csv_head.map(q).join(',')]
-      .concat(lastResult.issues.map((i) => [t['sev_' + i.severity], i.code, message(i)].map(q).join(',')));
-    lines.push('', t.csv_lines.map(q).join(','));
-    for (const p of lastResult.pairs) for (const f of Object.keys(C.FIELDS)) {
-      const a = p.invoice && p.invoice[f], b = p.packing && p.packing[f];
-      if ((a == null || a === '') && (b == null || b === '')) continue;
-      if (f === 'sku' || f === 'description') continue;
-      lines.push([p.label, fieldLabel(f), a, b].map(q).join(','));
+    try {
+      const X = await loadSheetJS();
+      const wb = X.utils.book_new();
+      for (const sheet of globalThis.TradeDocReport.buildReportSheets(lastResult, lang)) {
+        const ws = X.utils.aoa_to_sheet([sheet.headers, ...sheet.rows]);
+        ws['!cols'] = sheet.widths.map((wch) => ({ wch }));
+        ws['!views'] = [{ state: 'frozen', ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft' }];
+        const range = X.utils.decode_range(ws['!ref']);
+        for (let row = range.s.r; row <= range.e.r; row++) for (let col = range.s.c; col <= range.e.c; col++) {
+          const cell = ws[X.utils.encode_cell({ r: row, c: col })];
+          if (!cell) continue;
+          cell.t = 's';
+          delete cell.f;
+          if (row === 0) cell.s = { font: { bold: true } };
+        }
+        X.utils.book_append_sheet(wb, ws, sheet.name);
+      }
+      const generated = X.write(wb, { type: 'array', bookType: 'xlsx' });
+      const formatted = await globalThis.TradeDocXlsx.formatReportXlsx(generated);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([formatted], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      link.download = t.report_file;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (e) {
+      showError('err_report', [e.message]);
     }
-    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = t.csv_name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 
   applyLanguage();
