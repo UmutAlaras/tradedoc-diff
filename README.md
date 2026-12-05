@@ -1,0 +1,66 @@
+# TradeDoc Diff
+
+**Check a commercial invoice against its packing list — in your browser, without uploading anything.**
+
+One wrong quantity or HS code between the invoice and the packing list can hold a shipment at customs, trigger a fine, or start a week of emails with the supplier. TradeDoc Diff compares the two documents line by line and tells you exactly where they disagree, before anyone else finds it.
+
+## What it checks
+
+| Check | Example |
+|---|---|
+| Items missing from one document | `D-400` is on the invoice but not on the packing list |
+| Quantity and carton mismatches | Quantity is 400 on the invoice but 380 on the packing list |
+| HS code mismatches | `6203.42` on the invoice, `6204.62` on the packing list |
+| Weight mismatches (with a tolerance you set) | Net weight differs by more than 0.5% |
+| Net weight higher than gross weight | Net 30 kg, gross 28.5 kg |
+| Invoice arithmetic | 150 × 4.00 = 600, but the line says 620 |
+| Suspicious HS codes | Fewer than 6 digits |
+| Totals | Total quantity, cartons, net and gross weight side by side |
+
+## How to use it
+
+1. Open `index.html` in any modern browser (Chrome, Edge, Firefox, Safari). No installation.
+2. Drop the commercial invoice and the packing list (`.xlsx` or `.csv`) into the two boxes.
+3. Read the issues, check the line-by-line table, and download the report as CSV if you need to send it to the supplier.
+
+Not sure what to expect? Click **Try with sample documents**: the samples contain six deliberate mistakes.
+
+## It adapts to your documents
+
+- **Finds the table on its own.** Title blocks, addresses and invoice numbers above the table are skipped.
+- **Understands common column names.** `Qty`, `Quantity`, `Pcs`; `N.W. (kg)`, `Net weight`; `HS Code`, `HTS`, `Tariff code`, and many more. If a column is detected wrong, fix it under *Columns detected*.
+- **Matches lines sensibly.** By item number / SKU when both documents have one, otherwise by description, otherwise by line order. Repeated SKUs are added together.
+- **Reads numbers in any format.** `1,234.50`, `1.234,50`, `12,5`, `12.5 kg`, `$1,000`.
+- **Repairs HS codes that Excel damaged.** Excel turns `6109.10` into `6109.1` and `0101.21` into `101.21`; TradeDoc Diff restores them.
+
+## Privacy
+
+Everything runs locally in your browser. The page has no server, no analytics and no external scripts, and its Content Security Policy blocks all network requests (`connect-src 'none'`), so your documents cannot be sent anywhere.
+
+## Limitations
+
+- PDF documents are not supported yet. Export the table to Excel or CSV first.
+- Only the first worksheet of an `.xlsx` file is read. Old `.xls` files need to be saved as `.xlsx` or `.csv`.
+- This is a checking aid, not a customs declaration. Always confirm against the original documents.
+
+## Development
+
+No build step and no dependencies. The comparison logic lives in [`src/core.js`](src/core.js) and runs in both the browser and Node.
+
+```bash
+node tests/core.test.mjs
+```
+
+To serve it locally: `python -m http.server` in this folder, then open http://localhost:8000.
+
+## Roadmap
+
+- PDF support (text-based PDFs first)
+- Bill of lading and certificate of origin checks
+- Choosing a worksheet in multi-sheet workbooks
+
+Ideas and bug reports are welcome in [Issues](../../issues). Sample documents with real-world layouts (with names removed) are especially useful.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,12 @@
+COMMERCIAL INVOICE,,,,,,
+Invoice No: CI-2026-0412,,,,,,
+Seller: Example Textiles Ltd.,,,,,,
+Buyer: Sample Imports GmbH,,,,,,
+,,,,,,
+Item No,Description,HS Code,Qty,Unit,Unit Price (USD),Amount (USD)
+A-100,Cotton T-shirt men,6109.10,500,PCS,3.20,1600.00
+A-101,Cotton T-shirt women,6109.10,400,PCS,3.20,1280.00
+B-200,Denim jeans,6203.42,300,PCS,8.50,2550.00
+C-300,Wool scarf,6117.10,150,PCS,4.00,620.00
+D-400,Leather belt,4203.30,200,PCS,2.75,550.00
+TOTAL,,,1550,,,6600.00

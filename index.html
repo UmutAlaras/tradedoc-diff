@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'">
+<title>TradeDoc Diff — check a commercial invoice against its packing list</title>
+<meta name="description" content="Compare a commercial invoice and a packing list in your browser. Finds quantity, weight, HS code and missing-item mismatches. Files never leave your computer.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>TradeDoc Diff</h1>
+    <p class="tag">Check a commercial invoice against its packing list before the shipment does it for you.</p>
+    <p class="privacy">🔒 Runs entirely in your browser. Your files are never uploaded anywhere.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="inputs">
+    <label class="drop" id="drop-invoice" data-doc="invoice">
+      <input type="file" accept=".csv,.xlsx,.tsv,.txt" hidden>
+      <span class="drop-title">Commercial invoice</span>
+      <span class="drop-hint">Drop an .xlsx or .csv file, or click to choose</span>
+      <span class="drop-file"></span>
+    </label>
+    <label class="drop" id="drop-packing" data-doc="packing">
+      <input type="file" accept=".csv,.xlsx,.tsv,.txt" hidden>
+      <span class="drop-title">Packing list</span>
+      <span class="drop-hint">Drop an .xlsx or .csv file, or click to choose</span>
+      <span class="drop-file"></span>
+    </label>
+  </section>
+
+  <div class="actions">
+    <button type="button" id="load-sample" class="ghost">Try with sample documents</button>
+    <label class="tol">Weight tolerance
+      <input type="number" id="tolerance" value="0.5" min="0" max="20" step="0.1"> %
+    </label>
+  </div>
+
+  <p id="error" class="error" hidden></p>
+
+  <details id="mapping" class="mapping" hidden>
+    <summary>Columns detected — click to check or change</summary>
+    <div class="mapping-grid">
+      <div><h3>Invoice</h3><div id="map-invoice"></div></div>
+      <div><h3>Packing list</h3><div id="map-packing"></div></div>
+    </div>
+  </details>
+
+  <section id="results" hidden>
+    <div id="summary" class="summary"></div>
+    <h2>Issues</h2>
+    <ul id="issues" class="issues"></ul>
+    <h2>Totals</h2>
+    <table id="totals" class="grid"></table>
+    <h2>Line by line</h2>
+    <p class="note" id="match-note"></p>
+    <div class="scroll"><table id="lines" class="grid"></table></div>
+    <div class="actions"><button type="button" id="export">Download report (.csv)</button></div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p>Open source under the MIT license. Results are a helper, not a customs declaration — always check the originals.</p>
+</footer>
+
+<script src="src/core.js"></script>
+<script src="src/xlsx.js"></script>
+<script src="src/samples.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
