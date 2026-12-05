@@ -2,6 +2,8 @@
 
 **Check a commercial invoice against its packing list — in your browser, without uploading anything.**
 
+**[▶ Try it now](https://umutalaras.github.io/tradedoc-diff/)** — no sign-up, no install. Click *Try with sample documents* to see it find six mistakes.
+
 One wrong quantity or HS code between the invoice and the packing list can hold a shipment at customs, trigger a fine, or start a week of emails with the supplier. TradeDoc Diff compares the two documents line by line and tells you exactly where they disagree, before anyone else finds it.
 
 ## What it checks
@@ -19,7 +21,7 @@ One wrong quantity or HS code between the invoice and the packing list can hold 
 
 ## How to use it
 
-1. Open `index.html` in any modern browser (Chrome, Edge, Firefox, Safari). No installation.
+1. Open the [live page](https://umutalaras.github.io/tradedoc-diff/), or download this repository and open `index.html` in any modern browser (Chrome, Edge, Firefox, Safari). No installation.
 2. Drop the commercial invoice and the packing list (`.xlsx` or `.csv`) into the two boxes.
 3. Read the issues, check the line-by-line table, and download the report as CSV if you need to send it to the supplier.
 
