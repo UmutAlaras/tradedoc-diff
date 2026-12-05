@@ -81,3 +81,16 @@ console.log('\nall tests passed');
   assert.equal(r.issues.length, 6);
   console.log('xls tests passed');
 }
+
+// Every issue code has a text in every language
+{
+  require('../src/i18n.js');
+  const { LANGS } = globalThis.TradeDocI18n;
+  const codes = Object.keys(C.MESSAGES_EN);
+  for (const [k, L] of Object.entries(LANGS)) {
+    if (!L.messages) continue;
+    for (const c of codes) assert.equal(typeof L.messages[c], 'function', `${k} is missing ${c}`);
+    for (const key of Object.keys(LANGS.en.ui)) assert.ok(key in L.ui, `${k} ui is missing ${key}`);
+  }
+  console.log('i18n tests passed');
+}

@@ -182,7 +182,7 @@
     const tolPct = (opts && opts.weightTolerancePct != null) ? opts.weightTolerancePct : 0.5;
     const key = chooseKey(invoice, packing);
     const issues = [];
-    const add = (severity, type, message, ref) => issues.push({ severity, type, message, ref: ref || null });
+    const add = (severity, code, params, ref) => issues.push({ severity, type: code, code, params, message: MESSAGES.en(code, params), ref: ref || null });
 
     // Group by key (the same SKU can appear on several lines).
     const group = (items) => {
@@ -214,8 +214,8 @@
       const pair = { key: k, label: String(label), invoice: a, packing: b, diffs: {} };
       pairs.push(pair);
 
-      if (!a) { add('error', 'missing', `"${label}" is on the packing list (row ${b.rows.join(', ')}) but not on the invoice.`, k); continue; }
-      if (!b) { add('error', 'missing', `"${label}" is on the invoice (row ${a.rows.join(', ')}) but not on the packing list.`, k); continue; }
+      if (!a) { add('error', 'missing_on_invoice', { label: String(label), rows: b.rows }, k); continue; }
+      if (!b) { add('error', 'missing_on_packing', { label: String(label), rows: a.rows }, k); continue; }
 
       for (const f of COMPARE_NUM) {
         if (a[f] == null || b[f] == null) continue;
@@ -223,8 +223,7 @@
         const same = isWeight ? closeEnough(a[f], b[f], tolPct) : closeEnough(a[f], b[f], 0);
         if (!same) {
           pair.diffs[f] = true;
-          add(f === 'quantity' || f === 'cartons' ? 'error' : 'warning', 'mismatch',
-            `"${label}": ${FIELD_LABELS[f].toLowerCase()} is ${fmt(a[f])} on the invoice but ${fmt(b[f])} on the packing list.`, k);
+          add(f === 'quantity' || f === 'cartons' ? 'error' : 'warning', 'num_mismatch', { label: String(label), field: f, a: a[f], b: b[f] }, k);
         }
       }
       for (const f of COMPARE_TEXT) {
@@ -234,8 +233,7 @@
         const same = f === 'hs_code' ? hsSame(va, vb) : normText(va) === normText(vb);
         if (!same) {
           pair.diffs[f] = true;
-          add(f === 'hs_code' ? 'error' : 'warning', 'mismatch',
-            `"${label}": ${FIELD_LABELS[f]} is "${va}" on the invoice but "${vb}" on the packing list.`, k);
+          add(f === 'hs_code' ? 'error' : 'warning', 'text_mismatch', { label: String(label), field: f, a: va, b: vb }, k);
         }
       }
     }
@@ -245,14 +243,14 @@
       if (it.quantity != null && it.unit_price != null && it.amount != null) {
         const expect = Math.round(it.quantity * it.unit_price * 100) / 100;
         if (Math.abs(expect - it.amount) > 0.011 + Math.abs(expect) * 0.0001)
-          add('warning', 'math', `Invoice row ${it.row}: ${fmt(it.quantity)} × ${fmt(it.unit_price)} = ${fmt(expect)}, but the amount says ${fmt(it.amount)}.`);
+          add('warning', 'math', { row: it.row, qty: it.quantity, price: it.unit_price, expect, amount: it.amount });
       }
-      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, `Invoice row ${it.row}`, add);
+      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'invoice', it.row, add);
     });
     packing.forEach((it) => {
       if (it.net_weight != null && it.gross_weight != null && it.net_weight > it.gross_weight)
-        add('error', 'weight', `Packing list row ${it.row}: net weight (${fmt(it.net_weight)}) is higher than gross weight (${fmt(it.gross_weight)}).`);
-      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, `Packing list row ${it.row}`, add);
+        add('error', 'net_gt_gross', { row: it.row, net: it.net_weight, gross: it.gross_weight });
+      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'packing', it.row, add);
     });
 
     const totals = {};
@@ -274,16 +272,29 @@
     return x.slice(0, n) === y.slice(0, n);
   }
 
-  function checkHs(v, where, add) {
+  function checkHs(v, doc, row, add) {
     const d = normHs(v);
-    if (d.length < 6) add('warning', 'hs', `${where}: HS code "${v}" has fewer than 6 digits.`);
-    else if (d.length > 10 && d.length !== 12) add('warning', 'hs', `${where}: HS code "${v}" has an unusual length (${d.length} digits).`);
+    if (d.length < 6) add('warning', 'hs_short', { doc, row, value: String(v) });
+    else if (d.length > 10 && d.length !== 12) add('warning', 'hs_length', { doc, row, value: String(v), digits: d.length });
   }
 
-  function fmt(n) {
+  function fmt(n, locale) {
     if (n == null) return '—';
-    return Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 });
+    return Number(n).toLocaleString(locale || 'en-US', { maximumFractionDigits: 3 });
   }
+
+  // Issue texts. Other languages live in src/i18n.js and use the same codes and params.
+  const EN = {
+    missing_on_invoice: (p) => `"${p.label}" is on the packing list (row ${p.rows.join(', ')}) but not on the invoice.`,
+    missing_on_packing: (p) => `"${p.label}" is on the invoice (row ${p.rows.join(', ')}) but not on the packing list.`,
+    num_mismatch: (p, f) => `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} on the invoice but ${f(p.b)} on the packing list.`,
+    text_mismatch: (p) => `"${p.label}": ${FIELD_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
+    math: (p, f) => `Invoice row ${p.row}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
+    net_gt_gross: (p, f) => `Packing list row ${p.row}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
+    hs_short: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} row ${p.row}: HS code "${p.value}" has fewer than 6 digits.`,
+    hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} row ${p.row}: HS code "${p.value}" has an unusual length (${p.digits} digits).`
+  };
+  const MESSAGES = { en: (code, params) => EN[code](params, (n) => fmt(n, 'en-US')) };
 
   // Minimal RFC 4180 CSV parser; auto-detects , ; or tab.
   function parseCSV(text) {
@@ -310,6 +321,6 @@
     return rows;
   }
 
-  root.TradeDocCore = { FIELDS, FIELD_LABELS, detectTable, mapColumns, extractItems, compare, parseNumber, parseCSV, fmt };
+  root.TradeDocCore = { FIELDS, FIELD_LABELS, MESSAGES_EN: EN, detectTable, mapColumns, extractItems, compare, parseNumber, parseCSV, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

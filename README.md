@@ -35,6 +35,10 @@ Not sure what to expect? Click **Try with sample documents**: the samples contai
 - **Reads numbers in any format.** `1,234.50`, `1.234,50`, `12,5`, `12.5 kg`, `$1,000`.
 - **Repairs HS codes that Excel damaged.** Excel turns `6109.10` into `6109.1` and `0101.21` into `101.21`; TradeDoc Diff restores them.
 
+## Languages
+
+The interface is available in English and Turkish, chosen from your browser's language (switch with the EN / TR buttons). Adding a language means copying one block in [`src/i18n.js`](src/i18n.js) and translating it — contributions are welcome.
+
 ## Privacy
 
 Everything runs locally in your browser. The page has no server, no analytics and loads nothing from other websites, and its Content Security Policy blocks all network requests (`connect-src 'none'`), so your documents cannot be sent anywhere.
