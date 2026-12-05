@@ -4,6 +4,8 @@
 
 **[▶ Try it now](https://umutalaras.github.io/tradedoc-diff/)** — no sign-up, no install. Click *Try with sample documents* to see it find six mistakes.
 
+> **New in v2.0:** PDF support. Drop the invoice and packing list as PDFs, just as they arrive by email. See [CHANGELOG](CHANGELOG.md).
+
 One wrong quantity or HS code between the invoice and the packing list can hold a shipment at customs, trigger a fine, or start a week of emails with the supplier. TradeDoc Diff compares the two documents line by line and tells you exactly where they disagree, before anyone else finds it.
 
 ## What it checks
@@ -22,7 +24,7 @@ One wrong quantity or HS code between the invoice and the packing list can hold 
 ## How to use it
 
 1. Open the [live page](https://umutalaras.github.io/tradedoc-diff/), or download this repository and open `index.html` in any modern browser (Chrome, Edge, Firefox, Safari). No installation.
-2. Drop the commercial invoice and the packing list (`.xlsx`, `.xls` or `.csv`) into the two boxes.
+2. Drop the commercial invoice and the packing list (`.pdf`, `.xlsx`, `.xls` or `.csv`) into the two boxes. You can mix them: a PDF invoice against an Excel packing list works.
 3. Read the issues, check the line-by-line table, and download the report as CSV if you need to send it to the supplier.
 
 Not sure what to expect? Click **Try with sample documents**: the samples contain six deliberate mistakes.
@@ -33,6 +35,7 @@ Not sure what to expect? Click **Try with sample documents**: the samples contai
 - **Understands common column names.** `Qty`, `Quantity`, `Pcs`; `N.W. (kg)`, `Net weight`; `HS Code`, `HTS`, `Tariff code`, and many more. If a column is detected wrong, fix it under *Columns detected*.
 - **Matches lines sensibly.** By item number / SKU when both documents have one, otherwise by description, otherwise by line order. Repeated SKUs are added together.
 - **Reads numbers in any format.** `1,234.50`, `1.234,50`, `12,5`, `12.5 kg`, `$1,000`.
+- **Reads text PDFs.** PDFs exported from Excel, an ERP or an invoicing system are rebuilt into a table from the position of the words: columns are placed under their headings, headings and descriptions that wrap onto two lines are joined, and repeated page headers and "Page 1 of 2" lines are skipped. Issues point to the page and line.
 - **Repairs HS codes that Excel damaged.** Excel turns `6109.10` into `6109.1` and `0101.21` into `101.21`; TradeDoc Diff restores them.
 
 ## Languages
@@ -45,25 +48,29 @@ Everything runs locally in your browser. The page has no server, no analytics an
 
 ## Limitations
 
-- PDF documents are not supported yet. Export the table to Excel or CSV first.
+- Scanned PDFs and photos (no selectable text) cannot be read; the page says so instead of guessing. Use the Excel file or a PDF exported from your system.
+- PDF tables are rebuilt from word positions. Unusual layouts (several tables side by side, rotated pages) may need the columns fixed by hand under *Columns detected*.
 - Only the first worksheet of a workbook is read.
 - This is a checking aid, not a customs declaration. Always confirm against the original documents.
 
 ## Development
 
-No build step. `.xlsx` and `.csv` are read by our own code; old `.xls` files are read by [SheetJS](https://sheetjs.com) (Apache-2.0), bundled in `vendor/sheetjs/` and loaded only when an `.xls` file is opened. The comparison logic lives in [`src/core.js`](src/core.js) and runs in both the browser and Node.
+No build step. `.xlsx` and `.csv` are read by our own code. Old `.xls` files are read by [SheetJS](https://sheetjs.com) and PDFs by Mozilla's [PDF.js](https://mozilla.github.io/pdf.js/) (both Apache-2.0), bundled in `vendor/` and loaded only when such a file is opened. The comparison logic lives in [`src/core.js`](src/core.js), PDF table rebuilding in [`src/pdf.js`](src/pdf.js); both run in the browser and in Node.
 
 ```bash
-node tests/core.test.mjs
+npm install   # only for the PDF tests (installs PDF.js for Node)
+npm test
 ```
+
+`node tools/build-sample-pdfs.mjs` rebuilds the sample and test PDFs.
 
 To serve it locally: `python -m http.server` in this folder, then open http://localhost:8000.
 
 ## Roadmap
 
-- PDF support (text-based PDFs first)
 - Bill of lading and certificate of origin checks
 - Choosing a worksheet in multi-sheet workbooks
+- Scanned PDFs (text recognition), if it can be done without slowing the page down
 
 Ideas and bug reports are welcome in [Issues](../../issues). Sample documents with real-world layouts (with names removed) are especially useful.
 

@@ -116,7 +116,7 @@
   const TOTAL_ROW = /^(sub ?total|grand total|total|totals|sum|toplam)\b/i;
 
   // Turn raw rows into line items using the mapping. Stops at the totals row.
-  function extractItems(rows, headerRow, mapping) {
+  function extractItems(rows, headerRow, mapping, rowRefs) {
     const items = [];
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
@@ -130,9 +130,12 @@
         if (f === 'hs_code' && typeof raw === 'number') item[f] = hsFromNumber(raw);
         else item[f] = COMPARE_NUM.includes(f) ? parseNumber(raw) : (raw == null ? '' : String(raw).trim());
       }
-      // A line item needs at least an identifier or a quantity.
+      // A line item needs an identifier or a quantity, and at least one number.
+      // Notes under a table ("Country of origin: Turkey", "Marks: ...") have no numbers and are skipped.
       const hasId = (item.sku && item.sku !== '') || (item.description && item.description !== '');
       if (!hasId && item.quantity == null) continue;
+      if (!COMPARE_NUM.some((f) => item[f] != null)) continue;
+      if (rowRefs && rowRefs[r]) item.row = rowRefs[r]; // PDFs: { page, line }
       items.push(item);
     }
     return items;
@@ -283,16 +286,22 @@
     return Number(n).toLocaleString(locale || 'en-US', { maximumFractionDigits: 3 });
   }
 
+  // Where an item sits: "row 12" for spreadsheets, "page 2, line 7" for PDFs.
+  function rowRef(r, w) { return r && typeof r === 'object' ? `${w.page} ${r.page}, ${w.line} ${r.line}` : `${w.row} ${r}`; }
+  function rowsRef(rs, w) { return rs.some((r) => r && typeof r === 'object') ? rs.map((r) => rowRef(r, w)).join('; ') : `${w.row} ${rs.join(', ')}`; }
+  const WORDS_EN = { row: 'row', page: 'page', line: 'line' };
+  const rowEN = (r) => rowRef(r, WORDS_EN), rowsEN = (rs) => rowsRef(rs, WORDS_EN);
+
   // Issue texts. Other languages live in src/i18n.js and use the same codes and params.
   const EN = {
-    missing_on_invoice: (p) => `"${p.label}" is on the packing list (row ${p.rows.join(', ')}) but not on the invoice.`,
-    missing_on_packing: (p) => `"${p.label}" is on the invoice (row ${p.rows.join(', ')}) but not on the packing list.`,
+    missing_on_invoice: (p) => `"${p.label}" is on the packing list (${rowsEN(p.rows)}) but not on the invoice.`,
+    missing_on_packing: (p) => `"${p.label}" is on the invoice (${rowsEN(p.rows)}) but not on the packing list.`,
     num_mismatch: (p, f) => `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} on the invoice but ${f(p.b)} on the packing list.`,
     text_mismatch: (p) => `"${p.label}": ${FIELD_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
-    math: (p, f) => `Invoice row ${p.row}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
-    net_gt_gross: (p, f) => `Packing list row ${p.row}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
-    hs_short: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} row ${p.row}: HS code "${p.value}" has fewer than 6 digits.`,
-    hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} row ${p.row}: HS code "${p.value}" has an unusual length (${p.digits} digits).`
+    math: (p, f) => `Invoice ${rowEN(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
+    net_gt_gross: (p, f) => `Packing list ${rowEN(p.row)}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
+    hs_short: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has fewer than 6 digits.`,
+    hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has an unusual length (${p.digits} digits).`
   };
   const MESSAGES = { en: (code, params) => EN[code](params, (n) => fmt(n, 'en-US')) };
 
@@ -321,6 +330,6 @@
     return rows;
   }
 
-  root.TradeDocCore = { FIELDS, FIELD_LABELS, MESSAGES_EN: EN, detectTable, mapColumns, extractItems, compare, parseNumber, parseCSV, fmt };
+  root.TradeDocCore = { FIELDS, FIELD_LABELS, MESSAGES_EN: EN, detectTable, mapColumns, headerScore, extractItems, rowRef, rowsRef, compare, parseNumber, parseCSV, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

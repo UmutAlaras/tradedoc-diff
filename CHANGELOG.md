@@ -1,0 +1,15 @@
+# Changelog
+
+## 2.0.0 — 2026-12-05
+
+- **PDF support.** Commercial invoices and packing lists can now be dropped as PDFs. Text PDFs (exported from Excel, an ERP or an invoicing system) are rebuilt into a table from the position of the words. Two-line headings and wrapped descriptions are joined; tables over several pages, repeated page headers and page numbers are handled.
+- Scanned PDFs are recognised and reported clearly instead of giving wrong results.
+- Issues from PDFs point to the page and line ("page 1, line 12").
+- PDF and spreadsheet can be mixed: a PDF invoice against an Excel packing list.
+- Rows without any number (notes such as "Country of origin: Turkey" under a table) are no longer read as items. This removes false "missing item" alarms in spreadsheets too.
+- Sample documents are also available as PDF in `samples/`.
+- New look: graphite and yellow.
+
+## 1.0.0 — 2026-12-05
+
+First release: compare a commercial invoice with its packing list (`.xlsx`, `.xls`, `.csv`) in the browser. Missing items, quantity, carton, weight and HS code mismatches, net above gross weight, invoice arithmetic and suspicious HS codes. English and Turkish interface.

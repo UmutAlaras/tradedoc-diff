@@ -1,6 +1,9 @@
 // TradeDoc Diff — interface languages. To add a language, copy the "tr" block and translate it.
 (function (root) {
   'use strict';
+  const W_TR = { row: 'satır', page: 'sayfa', line: 'satır' };
+  const core = () => root.TradeDocCore || (typeof require !== 'undefined' ? require('./core.js') : null);
+  const rowTR = (r) => core().rowRef(r, W_TR), rowsTR = (rs) => core().rowsRef(rs, W_TR);
 
   const LANGS = {
     en: {
@@ -10,7 +13,7 @@
         tag: 'Check a commercial invoice against its packing list before the shipment does it for you.',
         privacy: '🔒 Runs entirely in your browser. Your files are never uploaded anywhere.',
         invoice: 'Commercial invoice', packing: 'Packing list',
-        drop_hint: 'Drop an .xlsx, .xls or .csv file, or click to choose',
+        drop_hint: 'Drop an Excel, CSV or PDF file, or click to choose',
         sample: 'Try with sample documents', tolerance: 'Weight tolerance',
         mapping: 'Columns detected — click to check or change',
         issues: 'Issues', totals: 'Totals', lines: 'Line by line', export: 'Download report (.csv)',
@@ -25,6 +28,9 @@
         match_note: (how) => `Lines are matched by ${how}. Each cell shows invoice / packing list.`,
         err_no_table: (name) => `Could not find a table with recognisable column names in "${name}". Check that the file has a header row such as "Item No, Description, Qty".`,
         err_read: (name, msg) => `Could not read "${name}": ${msg}`,
+        err_pdf_scanned: (name) => `"${name}" has no selectable text. It is probably a scanned page or a photo, which TradeDoc Diff cannot read yet. Use the Excel file or a PDF exported from your system.`,
+        err_pdf_password: (name) => `"${name}" is password-protected. Open it, save a copy without a password, and try again.`,
+        pdf_note: 'PDF tables are rebuilt from the position of the words. Open "Columns detected" to check them.',
         err_empty: (names) => `No line items were found in ${names}. The table under the column headings is empty. This may be a blank template, or the items may be on another worksheet.`,
         and: 'and',
         csv_head: ['Severity', 'Type', 'Message'], csv_lines: ['Item', 'Field', 'Invoice', 'Packing list'], csv_name: 'tradedoc-diff-report.csv'
@@ -40,7 +46,7 @@
         tag: 'Ticari faturayı çeki listesiyle (packing list) karşılaştırın; hatayı gümrükten önce siz bulun.',
         privacy: '🔒 Tamamen tarayıcınızda çalışır. Dosyalarınız hiçbir yere yüklenmez.',
         invoice: 'Ticari fatura', packing: 'Çeki listesi (packing list)',
-        drop_hint: '.xlsx, .xls ya da .csv dosyasını sürükleyin veya tıklayıp seçin',
+        drop_hint: 'Excel, CSV ya da PDF dosyasını sürükleyin veya tıklayıp seçin',
         sample: 'Örnek belgelerle dene', tolerance: 'Ağırlık toleransı',
         mapping: 'Algılanan sütunlar — kontrol etmek ya da değiştirmek için tıklayın',
         issues: 'Sorunlar', totals: 'Toplamlar', lines: 'Satır satır', export: 'Raporu indir (.csv)',
@@ -55,6 +61,9 @@
         match_note: (how) => `Satırlar ${how} ile eşleştirildi. Her hücrede üstte fatura, altta çeki listesi değeri var.`,
         err_no_table: (name) => `"${name}" dosyasında tanınan sütun adlarına sahip bir tablo bulunamadı. Dosyada "Item No, Description, Qty" gibi bir başlık satırı olduğundan emin olun.`,
         err_read: (name, msg) => `"${name}" okunamadı: ${msg}`,
+        err_pdf_scanned: (name) => `"${name}" içinde seçilebilir metin yok. Büyük olasılıkla taranmış bir sayfa ya da fotoğraf; TradeDoc Diff bunları henüz okuyamıyor. Excel dosyasını ya da sisteminizden alınmış bir PDF'i kullanın.`,
+        err_pdf_password: (name) => `"${name}" şifreli. Dosyayı açıp şifresiz bir kopyasını kaydedin ve yeniden deneyin.`,
+        pdf_note: 'PDF tabloları kelimelerin sayfadaki yerinden yeniden kuruluyor. Kontrol için "Algılanan sütunlar" bölümünü açın.',
         err_empty: (names) => `${names} içinde ürün satırı bulunamadı. Sütun başlıklarının altındaki tablo boş. Bu boş bir şablon olabilir ya da ürünler başka bir sayfada olabilir.`,
         and: 've',
         csv_head: ['Önem', 'Tür', 'Mesaj'], csv_lines: ['Kalem', 'Alan', 'Fatura', 'Çeki listesi'], csv_name: 'tradedoc-diff-rapor.csv'
@@ -65,14 +74,14 @@
         amount: 'Tutar', origin: 'Menşe'
       },
       messages: {
-        missing_on_invoice: (p) => `"${p.label}" çeki listesinde var (satır ${p.rows.join(', ')}) ama faturada yok.`,
-        missing_on_packing: (p) => `"${p.label}" faturada var (satır ${p.rows.join(', ')}) ama çeki listesinde yok.`,
+        missing_on_invoice: (p) => `"${p.label}" çeki listesinde var (${rowsTR(p.rows)}) ama faturada yok.`,
+        missing_on_packing: (p) => `"${p.label}" faturada var (${rowsTR(p.rows)}) ama çeki listesinde yok.`,
         num_mismatch: (p, f, L) => `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
         text_mismatch: (p, f, L) => `"${p.label}": ${L[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
-        math: (p, f) => `Fatura satır ${p.row}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
-        net_gt_gross: (p, f) => `Çeki listesi satır ${p.row}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
-        hs_short: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} satır ${p.row}: GTİP "${p.value}" 6 haneden kısa.`,
-        hs_length: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} satır ${p.row}: GTİP "${p.value}" alışılmadık uzunlukta (${p.digits} hane).`
+        math: (p, f) => `Fatura ${rowTR(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
+        net_gt_gross: (p, f) => `Çeki listesi ${rowTR(p.row)}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
+        hs_short: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" 6 haneden kısa.`,
+        hs_length: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" alışılmadık uzunlukta (${p.digits} hane).`
       }
     }
   };

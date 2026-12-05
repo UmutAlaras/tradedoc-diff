@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'">
 <title>TradeDoc Diff — check a commercial invoice against its packing list</title>
 <meta name="description" content="Compare a commercial invoice and a packing list in your browser. Finds quantity, weight, HS code and missing-item mismatches. Files never leave your computer.">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -26,15 +26,15 @@
 <main class="wrap">
   <section class="inputs">
     <label class="drop" id="drop-invoice" data-doc="invoice">
-      <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt" hidden>
+      <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
       <span class="drop-title" data-i18n="invoice">Commercial invoice</span>
-      <span class="drop-hint" data-i18n="drop_hint">Drop an .xlsx, .xls or .csv file, or click to choose</span>
+      <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
       <span class="drop-file"></span>
     </label>
     <label class="drop" id="drop-packing" data-doc="packing">
-      <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt" hidden>
+      <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
       <span class="drop-title" data-i18n="packing">Packing list</span>
-      <span class="drop-hint" data-i18n="drop_hint">Drop an .xlsx, .xls or .csv file, or click to choose</span>
+      <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
       <span class="drop-file"></span>
     </label>
   </section>
@@ -47,6 +47,7 @@
   </div>
 
   <p id="error" class="error" hidden></p>
+  <p id="pdf-note" class="note" hidden data-i18n="pdf_note">PDF tables are rebuilt from the position of the words. Open "Columns detected" to check them.</p>
 
   <details id="mapping" class="mapping" hidden>
     <summary data-i18n="mapping">Columns detected — click to check or change</summary>
@@ -71,13 +72,14 @@
 
 <footer class="wrap foot">
   <p><span data-i18n="foot">Open source under the MIT license. Results are a helper, not a customs declaration — always check the originals.</span>
-  <a href="https://github.com/UmutAlaras/tradedoc-diff" data-i18n="source">Source code on GitHub</a></p>
+  <a href="https://github.com/UmutAlaras/tradedoc-diff" data-i18n="source">Source code on GitHub</a> · <a href="https://github.com/UmutAlaras/tradedoc-diff/blob/main/CHANGELOG.md">v2.0</a></p>
 </footer>
 
-<script src="src/core.js?v=6"></script>
-<script src="src/i18n.js?v=6"></script>
-<script src="src/xlsx.js?v=6"></script>
-<script src="src/samples.js?v=6"></script>
-<script src="src/app.js?v=6"></script>
+<script src="src/core.js?v=7"></script>
+<script src="src/i18n.js?v=7"></script>
+<script src="src/xlsx.js?v=7"></script>
+<script src="src/samples.js?v=7"></script>
+<script src="src/pdf.js?v=7"></script>
+<script src="src/app.js?v=7"></script>
 </body>
 </html>

@@ -45,6 +45,7 @@
     const name = file.name.toLowerCase();
     if (name.endsWith('.xlsx')) return globalThis.TradeDocXlsx.readXlsx(await file.arrayBuffer());
     if (name.endsWith('.xls')) return readXls(await file.arrayBuffer());
+    if (name.endsWith('.pdf')) return readPdf(await file.arrayBuffer());
     return C.parseCSV(await file.text());
   }
 
@@ -69,10 +70,41 @@
     return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
   }
 
-  function setDoc(which, name, rows) {
+  // PDFs are read with PDF.js (Mozilla), bundled in vendor/ and loaded only when needed.
+  // Only text PDFs work: the words and their positions are turned back into table rows (src/pdf.js).
+  let pdfjs = null;
+  function loadPdfJs() {
+    if (!pdfjs) pdfjs = import(new URL('vendor/pdfjs/pdf.min.mjs', document.baseURI).href).then((m) => {
+      m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+      return m;
+    }).catch((e) => { pdfjs = null; throw new Error('The PDF reader could not be loaded.'); });
+    return pdfjs;
+  }
+  async function readPdf(buf) {
+    const m = await loadPdfJs();
+    const task = m.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
+    let doc;
+    try {
+      doc = await task.promise;
+    } catch (e) {
+      if (e && e.name === 'PasswordException') { const err = new Error(e.message); err.code = 'pdf_password'; throw err; }
+      throw e;
+    }
+    const pages = [];
+    try {
+      for (let i = 1; i <= doc.numPages; i++) {
+        const tc = await (await doc.getPage(i)).getTextContent();
+        pages.push(globalThis.TradeDocPdf.wordsFromTextContent(tc.items));
+      }
+    } finally { task.destroy(); }
+    return globalThis.TradeDocPdf.pagesToRows(pages);
+  }
+
+  function setDoc(which, name, rows, refs) {
     const t = C.detectTable(rows);
     if (t.headerRow < 0) { clearResults(); showError('err_no_table', [name]); return; }
-    docs[which] = { name, rows, headerRow: t.headerRow, mapping: t.mapping, headers: t.headers };
+    docs[which] = { name, rows, refs, headerRow: t.headerRow, mapping: t.mapping, headers: t.headers };
+    $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
     const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
     drop.classList.add('loaded');
     drop.querySelector('.drop-file').textContent = '✓ ' + name;
@@ -81,8 +113,16 @@
   }
 
   async function handleFile(which, file) {
-    try { setDoc(which, file.name, await readFile(file)); }
-    catch (e) { showError('err_read', [file.name, e.message]); }
+    try {
+      const data = await readFile(file);
+      if (Array.isArray(data)) setDoc(which, file.name, data);
+      else setDoc(which, file.name, data.rows, data.refs);
+    } catch (e) {
+      clearResults();
+      if (e && e.code === 'pdf_no_text') showError('err_pdf_scanned', [file.name]);
+      else if (e && e.code === 'pdf_password') showError('err_pdf_password', [file.name]);
+      else showError('err_read', [file.name, e.message]);
+    }
   }
 
   document.querySelectorAll('.drop').forEach((el) => {
@@ -135,8 +175,8 @@
   function run(keepMapping) {
     if (keepMapping !== true) renderMapping();
     if (!docs.invoice || !docs.packing) return;
-    const inv = C.extractItems(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping);
-    const pl = C.extractItems(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping);
+    const inv = C.extractItems(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, docs.invoice.refs);
+    const pl = C.extractItems(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, docs.packing.refs);
     const empty = [[inv, docs.invoice], [pl, docs.packing]].filter(([items]) => !items.length).map(([, d]) => `"${d.name}"`);
     if (empty.length) { clearResults(); showError('err_empty', [empty.join(' ' + T().and + ' ')]); return; }
     hideError();
