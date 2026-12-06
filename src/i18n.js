@@ -13,14 +13,19 @@
         tag: 'Check a commercial invoice against its packing list before shipment.',
         privacy: '🔒 Runs entirely in your browser. Your files are never uploaded anywhere.',
         invoice: 'Commercial invoice', packing: 'Packing list',
+        sheet: 'Sheet', same_sheet_warning: 'Both sides read the same sheet of the same file.',
         drop_hint: 'Drop an Excel, CSV or PDF file, or click to choose',
-        sample: 'Try with sample documents', tolerance: 'Weight tolerance', number_style: 'Decimal style',
+        sample: 'Try with sample documents', sample_pdf: 'Try with sample PDFs', tolerance: 'Weight tolerance', number_style: 'Decimal style',
+        mapping_hint: 'If a column was matched wrongly, change it here; the check runs again at once.',
+        notices_hint: 'Some totals were not in one of the documents, so they could not be compared. See the notes below.',
+        err_sample_pdf_load: 'Could not load the sample PDFs. Please try again.',
         number_auto: 'Auto', number_dot: '1,234.56', number_comma: '1.234,56',
         mapping: 'Columns detected — click to check or change',
         issues: 'Issues', totals: 'Totals', lines: 'Line by line', export: 'Download report (Excel)',
         foot: 'Open source under the MIT license. Results are a helper, not a customs declaration — always check the originals.',
         source: 'Source code on GitHub',
         no_file: 'No file yet.', not_in_doc: '— not in this document —', column: 'Column',
+        hidden_rows: (n) => `${n} hidden rows were skipped.`,
         no_diff: '✓ No differences found', no_diff_notices: (n) => `No differences in what could be checked — ${n} checks not possible`,
         notices_count: (n) => `${n} checks not possible`,
         errors: (n) => `${n} error${n > 1 ? 's' : ''}`, warnings: (n) => `${n} warning${n > 1 ? 's' : ''}`,
@@ -59,14 +64,19 @@
         tag: 'Sevkiyat çıkmadan önce ticari faturayı çeki listesiyle karşılaştırın, olası hataları erkenden görün.',
         privacy: '🔒 Tamamen tarayıcınızda çalışır. Dosyalarınız hiçbir yere yüklenmez.',
         invoice: 'Ticari fatura', packing: 'Çeki listesi (packing list)',
+        sheet: 'Sayfa', same_sheet_warning: 'İki taraf da aynı dosyanın aynı sayfasını okuyor.',
         drop_hint: 'Excel, CSV ya da PDF dosyasını sürükleyin veya tıklayıp seçin',
-        sample: 'Örnek belgelerle dene', tolerance: 'Ağırlık toleransı', number_style: 'Ondalık biçimi',
+        sample: 'Örnek belgelerle dene', sample_pdf: "Örnek PDF'lerle dene", tolerance: 'Ağırlık toleransı', number_style: 'Ondalık biçimi',
+        mapping_hint: 'Bir sütun yanlış eşlendiyse buradan değiştirin; kontrol hemen yeniden yapılır.',
+        notices_hint: 'Bazı toplamlar belgelerden birinde yok, bu yüzden karşılaştırılamadı. Ayrıntı aşağıdaki notlarda.',
+        err_sample_pdf_load: 'Örnek PDF’ler yüklenemedi. Lütfen yeniden deneyin.',
         number_auto: 'Otomatik', number_dot: '1,234.56', number_comma: '1.234,56',
         mapping: 'Algılanan sütunlar — kontrol etmek ya da değiştirmek için tıklayın',
         issues: 'Sorunlar', totals: 'Toplamlar', lines: 'Satır satır', export: 'Raporu indir (Excel)',
         foot: 'MIT lisanslı açık kaynak. Sonuçlar yardımcıdır, gümrük beyanı değildir — her zaman asıl belgeleri kontrol edin.',
         source: 'GitHub\'da kaynak kodu',
         no_file: 'Henüz dosya yok.', not_in_doc: '— bu belgede yok —', column: 'Sütun',
+        hidden_rows: (n) => `${n} gizli satır atlandı.`,
         no_diff: '✓ Fark bulunamadı', no_diff_notices: (n) => `Kontrol edilebilenlerde fark yok — ${n} kontrol yapılamadı`,
         notices_count: (n) => `${n} kontrol yapılamadı`,
         errors: (n) => `${n} hata`, warnings: (n) => `${n} uyarı`,
@@ -104,6 +114,7 @@
         missing_on_packing: (p) => `"${p.label}" faturada var (${rowsTR(p.rows)}) ama çeki listesinde yok.`,
         num_mismatch: (p, f, L) => `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
         text_mismatch: (p, f, L) => `"${p.label}": ${L[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
+        nonpositive_value: (p, f, L) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${L[p.field].toLocaleLowerCase('tr-TR')} ${f(p.value)}.`,
         math: (p, f) => `Fatura ${rowTR(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
         net_gt_gross: (p, f) => `Çeki listesi ${rowTR(p.row)}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
         hs_short: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" 6 haneden kısa.`,
@@ -113,13 +124,17 @@
         total_not_found: (p, f, L) => p.doc === 'either'
           ? `${L[p.field]}: iki belgede de bulunamadı, kontrol edilmedi.`
           : `${L[p.field]}: ${p.doc === 'invoice' ? 'faturada' : 'çeki listesinde'} bulunamadı, kontrol edilmedi.`,
+        charge_line: (p) => `"${p.label}" bir masraf ya da hizmet satırı gibi görünüyor; çeki listesinde aranmadı.`,
         units_differ: (p) => `"${p.label}": birimler farklı (${p.aUnit} ve ${p.bUnit}), elle kontrol edin.`,
         reference_mismatch: (p) => `${p.field === 'invoice_number' ? 'Fatura numarası' : p.field === 'purchase_order' ? 'Satın alma siparişi' : 'AWB / B/L numarası'} faturada "${p.a}", çeki listesinde "${p.b}".`,
         amount_arithmetic: (p, f) => p.check === 'lines'
           ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} satır tutarları ${f(p.a)}, ancak ara toplam ${f(p.b)}.`
           : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ara toplamı, navlun ve sigorta ${f(p.a)}, ancak belge toplamı ${f(p.b)}.`,
         mixed_unit_price: (p) => `"${p.label}" kaleminin ${p.doc === 'invoice' ? 'faturada' : 'çeki listesinde'} birden fazla satırında birim fiyat farklı; ilk satırdaki fiyat kullanıldı.`,
-        ambiguous_number: (p) => `${p.doc === 'invoice' ? 'Faturadaki' : 'Çeki listesindeki'} 1.234 gibi sayılar belirsiz; 1.234 olarak okundu. Bu doğru değilse ondalık biçimini değiştirin.`
+        mixed_hs_code: (p) => `"${p.label}" ${p.doc === 'invoice' ? 'faturanın' : 'çeki listesinin'} birkaç satırında farklı GTİP ile yazılmış: ${p.values.join(', ')}.`,
+        mixed_origin: (p) => `"${p.label}" ${p.doc === 'invoice' ? 'faturanın' : 'çeki listesinin'} birkaç satırında farklı menşe ile yazılmış: ${p.values.join(', ')}.`,
+        ambiguous_number: (p) => `${p.doc === 'invoice' ? 'Faturadaki' : 'Çeki listesindeki'} 1.234 gibi sayılar belirsiz; 1.234 olarak okundu. Bu doğru değilse ondalık biçimini değiştirin.`,
+        merged_numeric_cells: () => 'Sayı sütunlarında birleştirilmiş hücre var: bu toplamları elle kontrol edin.'
       }
     }
   };

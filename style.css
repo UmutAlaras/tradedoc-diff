@@ -20,6 +20,12 @@ h3 { font-size: 0.95rem; margin: 0 0 8px; }
 .privacy { margin: 8px 0 0; font-size: 0.9rem; color: var(--ok); }
 
 .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.file-group { min-width: 0; }
+.hidden-row-note { color: var(--mute); font-size: 0.9rem; margin: 6px 0 0; }
+.sheet-control { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--mute); font-size: 0.9rem; }
+.sheet-control[hidden] { display: none; }
+.sheet-control select { min-width: 0; max-width: 100%; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); font: inherit; }
+.same-sheet-warning { color: var(--warn); font-size: 0.9rem; margin: 8px 0 0; }
 @media (max-width: 680px) { .inputs, .mapping-grid { grid-template-columns: 1fr !important; } }
 .drop { display: flex; flex-direction: column; gap: 4px; padding: 26px 20px; border: 2px dashed var(--line); border-radius: 10px; background: var(--card); cursor: pointer; transition: border-color .15s, background .15s; }
 .drop:hover, .drop.over { border-color: var(--hi); }
@@ -42,10 +48,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .drop:focus-wit
 .mapping { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
 .mapping summary { cursor: pointer; color: var(--mute); }
 .mapping-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 12px; }
+.mapping-hint { margin-top: 8px; }
 .map-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; font-size: 0.9rem; }
 .map-row select { font: inherit; font-size: 0.85rem; max-width: 60%; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 
 .summary { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.summary-note { flex-basis: 100%; }
 .pill { padding: 10px 16px; border-radius: 10px; font-weight: 600; }
 .pill.err { background: var(--err-bg); color: var(--err); }
 .pill.warn { background: var(--warn-bg); color: var(--warn); }
@@ -71,7 +79,7 @@ table.grid { border-collapse: collapse; width: 100%; background: var(--card); fo
 .note { color: var(--mute); font-size: 0.9rem; margin: 0 0 8px; }
 .foot { color: var(--mute); font-size: 0.85rem; padding-top: 24px; padding-bottom: 32px; border-top: 1px solid var(--line); margin-top: 40px; }
 
-.title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .lang { display: flex; gap: 4px; }
 .lang button { box-shadow: none; padding: 4px 10px; font-size: 0.85rem; background: transparent; color: var(--mute); border-color: var(--line); }
 .lang button[aria-pressed="true"] { background: var(--accent); color: var(--card); border-color: var(--accent); }

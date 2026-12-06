@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'">
 <title>TradeDoc Diff — check a commercial invoice against its packing list</title>
 <meta name="description" content="Compare a commercial invoice and a packing list in your browser. Finds quantity, weight, HS code and missing-item mismatches. Files never leave your computer.">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -25,22 +25,36 @@
 
 <main class="wrap">
   <section class="inputs">
-    <div class="drop" id="drop-invoice" data-doc="invoice" role="button" tabindex="0" aria-labelledby="invoice-title">
-      <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
-      <span class="drop-title" id="invoice-title" data-i18n="invoice">Commercial invoice</span>
-      <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
-      <span class="drop-file"></span>
+    <div class="file-group">
+      <div class="drop" id="drop-invoice" data-doc="invoice" role="button" tabindex="0" aria-labelledby="invoice-title">
+        <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
+        <span class="drop-title" id="invoice-title" data-i18n="invoice">Commercial invoice</span>
+        <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
+        <span class="drop-file"></span>
+      </div>
+      <p class="hidden-row-note" id="hidden-invoice" hidden></p>
+      <label class="sheet-control" id="sheet-control-invoice" hidden><span data-i18n="sheet">Sheet</span>
+        <select id="sheet-invoice"></select>
+      </label>
     </div>
-    <div class="drop" id="drop-packing" data-doc="packing" role="button" tabindex="0" aria-labelledby="packing-title">
-      <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
-      <span class="drop-title" id="packing-title" data-i18n="packing">Packing list</span>
-      <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
-      <span class="drop-file"></span>
+    <div class="file-group">
+      <div class="drop" id="drop-packing" data-doc="packing" role="button" tabindex="0" aria-labelledby="packing-title">
+        <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
+        <span class="drop-title" id="packing-title" data-i18n="packing">Packing list</span>
+        <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
+        <span class="drop-file"></span>
+      </div>
+      <p class="hidden-row-note" id="hidden-packing" hidden></p>
+      <label class="sheet-control" id="sheet-control-packing" hidden><span data-i18n="sheet">Sheet</span>
+        <select id="sheet-packing"></select>
+      </label>
     </div>
   </section>
+  <p id="same-sheet-warning" class="same-sheet-warning" role="status" hidden></p>
 
   <div class="actions">
     <button type="button" id="load-sample" class="ghost" data-i18n="sample">Try with sample documents</button>
+    <button type="button" id="load-sample-pdf" class="ghost" data-i18n="sample_pdf">Try with sample PDFs</button>
     <label class="tol"><span data-i18n="tolerance">Weight tolerance</span>
       <input type="number" id="tolerance" value="0.5" min="0" max="20" step="0.1"> %
     </label>
@@ -58,6 +72,7 @@
 
   <details id="mapping" class="mapping" hidden>
     <summary data-i18n="mapping">Columns detected — click to check or change</summary>
+    <p class="note mapping-hint" data-i18n="mapping_hint">If a column was matched wrongly, change it here; the check runs again at once.</p>
     <div class="mapping-grid">
       <div><h3 data-i18n="invoice">Invoice</h3><div id="map-invoice"></div></div>
       <div><h3 data-i18n="packing">Packing list</h3><div id="map-packing"></div></div>
@@ -82,12 +97,12 @@
   <a href="https://github.com/UmutAlaras/tradedoc-diff" data-i18n="source">Source code on GitHub</a> · <a href="https://github.com/UmutAlaras/tradedoc-diff/blob/main/CHANGELOG.md">v2.2</a></p>
 </footer>
 
-<script src="src/core.js?v=9"></script>
-<script src="src/i18n.js?v=9"></script>
-<script src="src/xlsx.js?v=9"></script>
-<script src="src/samples.js?v=9"></script>
-<script src="src/pdf.js?v=9"></script>
-<script src="src/report.js?v=9"></script>
-<script src="src/app.js?v=9"></script>
+<script src="src/core.js?v=10"></script>
+<script src="src/i18n.js?v=10"></script>
+<script src="src/xlsx.js?v=10"></script>
+<script src="src/samples.js?v=10"></script>
+<script src="src/pdf.js?v=10"></script>
+<script src="src/report.js?v=10"></script>
+<script src="src/app.js?v=10"></script>
 </body>
 </html>

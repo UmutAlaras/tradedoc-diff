@@ -5,6 +5,7 @@
   const I = globalThis.TradeDocI18n;
   const $ = (id) => document.getElementById(id);
   const docs = { invoice: null, packing: null }; // { name, rows, headerRow, mapping, headers }
+  const skippedRows = { invoice: 0, packing: 0 };
   let lastResult = null;
   let errorState = null; // { key, args } so the message can be redrawn in another language
   let lang = I.pick();
@@ -30,6 +31,12 @@
       if (typeof v === 'string') el.textContent = v;
     });
     document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+    for (const which of ['invoice', 'packing']) {
+      const note = $('hidden-' + which);
+      note.textContent = skippedRows[which] ? T().hidden_rows(skippedRows[which]) : '';
+    }
+    renderSheetControls();
+    refreshSameSheetWarning();
     renderMapping(true);
     if (errorState) drawError();
     if (lastResult) render(lastResult);
@@ -41,10 +48,10 @@
   }));
 
   // ---------- loading files ----------
-  async function readFile(file) {
+  async function readFile(file, sheet) {
     const name = file.name.toLowerCase();
-    if (name.endsWith('.xlsx')) return globalThis.TradeDocXlsx.readXlsx(await file.arrayBuffer());
-    if (name.endsWith('.xls')) return readXls(await file.arrayBuffer());
+    if (name.endsWith('.xlsx')) return globalThis.TradeDocXlsx.readXlsx(await file.arrayBuffer(), sheet);
+    if (name.endsWith('.xls')) return readXls(await file.arrayBuffer(), sheet);
     if (name.endsWith('.pdf')) return readPdf(await file.arrayBuffer());
     return C.parseCSV(await file.text());
   }
@@ -62,12 +69,40 @@
     });
     return sheetjs;
   }
-  async function readXls(buf) {
+  async function readXls(buf, selection) {
     const X = await loadSheetJS();
     const wb = X.read(new Uint8Array(buf), { type: 'array' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
+    const sheetVisibility = wb.SheetNames.map((name, i) => !(wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i] && wb.Workbook.Sheets[i].Hidden));
+    let sheetIndex = typeof selection === 'number' ? selection
+      : typeof selection === 'string' ? wb.SheetNames.indexOf(selection)
+        : sheetVisibility.findIndex(Boolean);
+    if (sheetIndex < 0 || !wb.SheetNames[sheetIndex] || !sheetVisibility[sheetIndex])
+      sheetIndex = sheetVisibility.findIndex(Boolean);
+    const ws = wb.Sheets[wb.SheetNames[sheetIndex]];
     if (!ws) throw new Error('No worksheet found in this file.');
-    return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+    const rows = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+    let hiddenRows = 0;
+    const firstRow = ws['!ref'] ? X.utils.decode_range(ws['!ref']).s.r : 0; // !rows uses sheet row numbers
+    const firstCol = ws['!ref'] ? X.utils.decode_range(ws['!ref']).s.c : 0;
+    const merges = (ws['!merges'] || []).map((merge) => ({
+      r0: merge.s.r - firstRow, c0: merge.s.c - firstCol,
+      r1: merge.e.r - firstRow, c1: merge.e.c - firstCol
+    }));
+    for (let i = 0; i < rows.length; i++) {
+      const info = ws['!rows'] && ws['!rows'][i + firstRow];
+      if (info && info.hidden) {
+        rows[i] = [];
+        hiddenRows++;
+      }
+    }
+    Object.defineProperty(rows, 'hiddenRows', { value: hiddenRows });
+    Object.defineProperties(rows, {
+      merges: { value: merges },
+      sheetNames: { value: wb.SheetNames.slice() },
+      sheetVisibility: { value: sheetVisibility },
+      sheetIndex: { value: sheetIndex }
+    });
+    return rows;
   }
 
   // PDFs are read with PDF.js (Mozilla), bundled in vendor/ and loaded only when needed.
@@ -110,14 +145,57 @@
     const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
     drop.classList.remove('loaded');
     drop.querySelector('.drop-file').textContent = '';
+    skippedRows[which] = 0;
+    const hiddenNote = $('hidden-' + which);
+    hiddenNote.textContent = '';
+    hiddenNote.hidden = true;
+    $('sheet-control-' + which).hidden = true;
+    $('sheet-' + which).innerHTML = '';
     $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
+    refreshSameSheetWarning();
   }
 
-  function setDoc(which, name, rows, refs) {
+  function sameFile(a, b) {
+    return !!a && !!b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+  }
+
+  function renderSheetControls() {
+    for (const which of ['invoice', 'packing']) {
+      const doc = docs[which], control = $('sheet-control-' + which), select = $('sheet-' + which);
+      if (!doc || !doc.sheetNames || !doc.sheetVisibility) { control.hidden = true; continue; }
+      const visible = doc.sheetNames.map((name, index) => ({ name, index }))
+        .filter((sheet) => doc.sheetVisibility[sheet.index]);
+      control.hidden = visible.length < 2;
+      select.innerHTML = visible.map((sheet) =>
+        `<option value="${sheet.index}"${sheet.index === doc.sheetIndex ? ' selected' : ''}>${esc(sheet.name)}</option>`).join('');
+    }
+  }
+
+  function refreshSameSheetWarning() {
+    const invoice = docs.invoice, packing = docs.packing;
+    const warning = $('same-sheet-warning');
+    warning.hidden = !(invoice && packing && invoice.sheetNames && packing.sheetNames
+      && sameFile(invoice.file, packing.file) && invoice.sheetIndex === packing.sheetIndex);
+    warning.textContent = T().same_sheet_warning;
+  }
+
+  function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false) {
     resetDoc(which);
+    skippedRows[which] = hiddenRows;
+    const hiddenNote = $('hidden-' + which);
+    if (hiddenRows > 0) {
+      hiddenNote.textContent = T().hidden_rows(hiddenRows);
+      hiddenNote.hidden = false;
+    }
     const t = C.detectTable(rows);
     if (t.headerRow < 0) { clearResults(); renderMapping(); showError('err_no_table', [name]); return; }
-    docs[which] = { name, rows, refs, headerRow: t.headerRow, mapping: t.mapping, headers: t.headers };
+    docs[which] = {
+      name, rows, refs, hiddenRows, file, sheetNames: rows.sheetNames,
+      sheetVisibility: rows.sheetVisibility, sheetIndex: rows.sheetIndex, manualSheet,
+      headerRow: t.headerRow, mapping: t.mapping, headers: t.headers
+    };
+    renderSheetControls();
+    refreshSameSheetWarning();
     $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
     const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
     drop.classList.add('loaded');
@@ -126,7 +204,7 @@
     run();
   }
 
-  async function handleFile(which, file) {
+  async function handleFile(which, file, requestedSheet, manualSheet = false) {
     resetDoc(which);
     clearResults();
     renderMapping();
@@ -136,9 +214,21 @@
         showError('err_file_too_large', [file.name]);
         return;
       }
-      const data = await readFile(file);
-      if (Array.isArray(data)) setDoc(which, file.name, data);
-      else setDoc(which, file.name, data.rows, data.refs);
+      let data = await readFile(file, requestedSheet);
+      if (data.sheetNames && requestedSheet === undefined) {
+        const other = docs[which === 'invoice' ? 'packing' : 'invoice'];
+        const index = C.pickDefaultSheet(data.sheetNames, data.sheetVisibility, which, sameFile(file, other && other.file));
+        if (index !== data.sheetIndex) data = await readFile(file, index);
+      }
+      if (which === 'invoice' && data.sheetNames && docs.packing && sameFile(file, docs.packing.file) && !docs.packing.manualSheet) {
+        const index = C.pickDefaultSheet(docs.packing.sheetNames, docs.packing.sheetVisibility, 'packing', true);
+        if (index !== docs.packing.sheetIndex) {
+          const packingRows = await readFile(docs.packing.file, index);
+          setDoc('packing', docs.packing.name, packingRows, undefined, packingRows.hiddenRows || 0, docs.packing.file);
+        }
+      }
+      if (Array.isArray(data)) setDoc(which, file.name, data, undefined, data.hiddenRows || 0, file, manualSheet);
+      else setDoc(which, file.name, data.rows, data.refs, 0, file, manualSheet);
     } catch (e) {
       clearResults();
       if (e && e.code === 'pdf_no_text') showError('err_pdf_scanned', [file.name]);
@@ -169,11 +259,52 @@
       if (f) handleFile(which, f);
     });
   });
+  for (const which of ['invoice', 'packing']) {
+    $('sheet-' + which).addEventListener('change', (event) => {
+      const doc = docs[which];
+      if (doc) handleFile(which, doc.file, Number(event.target.value), true);
+    });
+  }
 
   $('load-sample').addEventListener('click', () => {
     const s = globalThis.TradeDocSamples;
     setDoc('invoice', s.invoice.name, C.parseCSV(s.invoice.text));
     setDoc('packing', s.packing.name, C.parseCSV(s.packing.text));
+  });
+  let samplePdfs = null;
+  function loadSamplePdfs() {
+    if (!samplePdfs) samplePdfs = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'src/samples-pdf.js';
+      s.onload = () => {
+        if (!globalThis.TradeDocSamplePdfs) {
+          samplePdfs = null;
+          reject(new Error('The sample PDFs are unavailable.'));
+          return;
+        }
+        resolve(globalThis.TradeDocSamplePdfs);
+      };
+      s.onerror = () => { samplePdfs = null; reject(new Error('Could not load sample PDFs.')); };
+      document.head.appendChild(s);
+    });
+    return samplePdfs;
+  }
+  function samplePdfFile(sample) {
+    const binary = atob(sample.base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new File([bytes], sample.name, { type: 'application/pdf' });
+  }
+  $('load-sample-pdf').addEventListener('click', async () => {
+    try {
+      const samples = await loadSamplePdfs();
+      await Promise.all([
+        handleFile('invoice', samplePdfFile(samples.invoice)),
+        handleFile('packing', samplePdfFile(samples.packing))
+      ]);
+    } catch (e) {
+      showError('err_sample_pdf_load');
+    }
   });
   $('tolerance').addEventListener('input', run);
   $('number-style').addEventListener('change', run);
@@ -210,8 +341,10 @@
     if (!docs.invoice || !docs.packing) return;
     const selectedStyle = $('number-style').value;
     const styleOverride = selectedStyle === 'auto' ? null : selectedStyle;
-    const inv = C.extractItems(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, docs.invoice.refs, styleOverride);
-    const pl = C.extractItems(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, docs.packing.refs, styleOverride);
+    const invoiceRows = C.fillMerged(docs.invoice.rows, docs.invoice.rows.merges, docs.invoice.mapping);
+    const packingRows = C.fillMerged(docs.packing.rows, docs.packing.rows.merges, docs.packing.mapping);
+    const inv = C.extractItems(invoiceRows, docs.invoice.headerRow, docs.invoice.mapping, docs.invoice.refs, styleOverride);
+    const pl = C.extractItems(packingRows, docs.packing.headerRow, docs.packing.mapping, docs.packing.refs, styleOverride);
     const empty = [[inv, docs.invoice], [pl, docs.packing]].filter(([items]) => !items.length).map(([, d]) => `"${d.name}"`);
     if (empty.length) { clearResults(); showError('err_empty', [empty.join(' ' + T().and + ' ')]); return; }
     hideError();
@@ -224,6 +357,10 @@
     lastResult = C.compare(inv, pl, {
       weightTolerancePct: isFinite(tol) ? tol : 0.5,
       ambiguousNumberDocs,
+      mergedNumericDocs: [
+        invoiceRows.hasNumericMerge && 'invoice',
+        packingRows.hasNumericMerge && 'packing'
+      ].filter(Boolean),
       declaredTotals: {
         invoice: C.extractDeclaredTotals(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, styleOverride),
         packing: C.extractDeclaredTotals(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, styleOverride)
@@ -244,7 +381,7 @@
     const warns = r.issues.filter((i) => i.severity === 'warning').length;
     $('summary').innerHTML = state.state === 'clean'
       ? `<span class="pill ok">${esc(t.no_diff)}</span>`
-      : `${errs ? `<span class="pill err">${esc(t.errors(errs))}</span>` : ''}${warns ? `<span class="pill warn">${esc(t.warnings(warns))}</span>` : ''}${state.notices ? `<span class="pill">${esc(state.noticeSummary === 'no_diff' ? t.no_diff_notices(state.notices) : t.notices_count(state.notices))}</span>` : ''}<span class="pill">${esc(t.compared(r.pairs.length))}</span>`;
+      : `${errs ? `<span class="pill err">${esc(t.errors(errs))}</span>` : ''}${warns ? `<span class="pill warn">${esc(t.warnings(warns))}</span>` : ''}${state.notices ? `<span class="pill">${esc(state.noticeSummary === 'no_diff' ? t.no_diff_notices(state.notices) : t.notices_count(state.notices))}</span>` : ''}<span class="pill">${esc(t.compared(r.pairs.length))}</span>${state.notices ? `<span class="note summary-note">${esc(t.notices_hint)}</span>` : ''}`;
 
     const displayedIssues = r.issues.concat(r.notices || []);
     $('issues').innerHTML = displayedIssues.length

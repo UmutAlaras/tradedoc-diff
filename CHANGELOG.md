@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0 — 2026-12-06
+
+- Reads documents the way real companies make them: subtotal and page-total rows no longer cut the table, hidden Excel rows are skipped, merged cells are filled for item columns, and workbooks with several sheets get a sheet picker.
+- Fewer false alarms: unit and country synonyms (`Adet`/`PCS`, `TR`/`Türkiye`), freight, insurance and discount lines treated as charges, line-numbered columns of any length.
+- New checks: different HS codes or origins for the same item inside one document, and zero or negative quantities, weights and prices.
+- Clearer notes when a check could not be done, and a one-click PDF sample.
+
 ## 2.2.0 — 2026-12-05
 
 - Correctly combines repeated items, flags ambiguous numbers and incomplete checks, and exports a text-safe Excel report.

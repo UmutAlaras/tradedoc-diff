@@ -40,6 +40,8 @@ Not sure what to expect? Click **Try with sample documents**: the samples contai
 - **Matches lines sensibly.** By item number / SKU when both documents have one, otherwise by description, otherwise by line order. Repeated SKUs have additive fields combined; differing unit prices are flagged.
 - **Reads common number formats.** `1,234.50`, `1.234,50`, `12,5`, `12.5 kg`, `$1,000`. If a value such as `1.234` is ambiguous, it is flagged and the decimal style can be selected.
 - **Reads text PDFs.** PDFs exported from Excel, an ERP or an invoicing system are rebuilt into a table from the position of the words: columns are placed under their headings, headings and descriptions that wrap onto two lines are joined, and repeated page headers and "Page 1 of 2" lines are skipped. Issues point to the page and line.
+- **Handles real spreadsheets.** Subtotal and page-total rows are skipped instead of ending the table, hidden rows are ignored, merged item cells are filled down, and a sheet picker appears for workbooks with several sheets (the invoice and the packing list can be two sheets of one file).
+- **Avoids false alarms.** Units and countries written differently (`Adet` / `PCS`, `TR` / `Türkiye` / `Made in Turkey`) count as the same; freight, insurance and discount lines are noted as charges instead of missing goods.
 - **Repairs HS codes that Excel damaged.** Excel turns `6109.10` into `6109.1` and `0101.21` into `101.21`; TradeDoc Diff restores them.
 
 ## Languages
@@ -54,7 +56,6 @@ The code has no upload path: files are read locally in your browser. There is no
 
 - Scanned PDFs and photos (no selectable text) cannot be read; the page says so instead of guessing. Use the Excel file or a PDF exported from your system.
 - PDF tables are rebuilt from word positions. Unusual layouts (several tables side by side, rotated pages) may need the columns fixed by hand under *Columns detected*.
-- Only the first worksheet of a workbook is read.
 - Files over 25 MB, PDFs over 50 pages, and individual expanded `.xlsx` entries over 100 MB are rejected.
 - This is a checking aid, not a customs declaration. Always confirm against the original documents.
 
@@ -74,7 +75,6 @@ To serve it locally: `python -m http.server` in this folder, then open http://lo
 ## Roadmap
 
 - Bill of lading and certificate of origin checks
-- Choosing a worksheet in multi-sheet workbooks
 - Scanned PDFs (text recognition), if it can be done without slowing the page down
 
 Ideas and bug reports are welcome in [Issues](../../issues). Sample documents with real-world layouts (with names removed) are especially useful.

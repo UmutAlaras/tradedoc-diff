@@ -1,12 +1,12 @@
 {
   "name": "tradedoc-diff",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Check a commercial invoice against its packing list, in the browser.",
   "license": "MIT",
   "scripts": {
-    "test": "node tests/core.test.mjs && node tests/v21.test.mjs && node tests/v22.test.mjs && node tests/pdf.test.mjs",
-    "samples": "node tools/build-sample-pdfs.mjs"
+    "test": "node tests/core.test.mjs && node tests/v21.test.mjs && node tests/v22.test.mjs && node tests/v23.test.mjs && node tests/pdf.test.mjs",
+    "samples": "node tools/build-sample-pdfs.mjs && node tools/build-sample-pdf-js.mjs"
   },
   "devDependencies": {
     "pdfjs-dist": "6.5.438"

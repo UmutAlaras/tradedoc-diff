@@ -57,6 +57,10 @@ const t = C.detectTable(rows);
 const items = C.extractItems(rows, t.headerRow, t.mapping);
 assert.equal(items[0].net_weight, 2.5);
 
+const lateHeaderRows = Array.from({ length: 60 }, () => []);
+lateHeaderRows.push(['Item No', 'Qty']);
+assert.equal(C.detectTable(lateHeaderRows).headerRow, 60);
+
 console.log('\nall tests passed');
 
 // HS codes that Excel turned into numbers

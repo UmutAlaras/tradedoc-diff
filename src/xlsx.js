@@ -4,6 +4,7 @@
   'use strict';
   const MAX_ENTRY_SIZE = 100 * 1024 * 1024;
   const isEntrySizeAllowed = (size) => Number.isSafeInteger(size) && size >= 0 && size <= MAX_ENTRY_SIZE;
+  const isHiddenRow = (value) => value === '1' || String(value).toLowerCase() === 'true';
 
   function tooLarge() {
     const error = new Error('An .xlsx entry is larger than the 100 MB safety limit.');
@@ -157,26 +158,57 @@
     return n - 1;
   }
 
-  async function readXlsx(arrayBuffer) {
+  function mergeRange(ref) {
+    const cells = ref.split(':');
+    const start = /^([A-Z]+)(\d+)$/i.exec(cells[0]);
+    const end = /^([A-Z]+)(\d+)$/i.exec(cells[cells.length - 1]);
+    if (!start || !end) return null;
+    return {
+      r0: Number(start[2]) - 1, c0: colIndex(start[1]),
+      r1: Number(end[2]) - 1, c1: colIndex(end[1])
+    };
+  }
+
+  async function readXlsx(arrayBuffer, selection) {
     const files = await unzip(arrayBuffer, (n) =>
       n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
     const dec = new TextDecoder();
     const parse = (name) => files[name] ? new DOMParser().parseFromString(dec.decode(files[name]), 'application/xml') : null;
 
-    // Find the first sheet's file through the workbook relationships.
-    let sheetPath = null;
+    const sheets = [];
     const wb = parse('xl/workbook.xml'), rels = parse('xl/_rels/workbook.xml.rels');
     if (wb && rels) {
-      const first = wb.getElementsByTagName('sheet')[0];
-      const rid = first && (first.getAttribute('r:id') || first.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
-      for (const r of rels.getElementsByTagName('Relationship')) {
-        if (r.getAttribute('Id') === rid) {
-          const t = r.getAttribute('Target').replace(/^\/?xl\//, '').replace(/^\//, '');
-          sheetPath = 'xl/' + t;
+      const relationships = Array.from(rels.getElementsByTagName('Relationship'));
+      for (const sheet of wb.getElementsByTagName('sheet')) {
+        const rid = sheet.getAttribute('r:id') || sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        const relationship = relationships.find((r) => r.getAttribute('Id') === rid);
+        const target = relationship && relationship.getAttribute('Target');
+        let path = null;
+        if (target) {
+          const parts = [];
+          for (const part of (target.startsWith('/') ? target.slice(1) : 'xl/' + target).split('/')) {
+            if (part === '..') parts.pop();
+            else if (part && part !== '.') parts.push(part);
+          }
+          path = parts.join('/');
         }
+        sheets.push({
+          name: sheet.getAttribute('name'),
+          visible: !['hidden', 'veryHidden'].includes(sheet.getAttribute('state')),
+          path
+        });
       }
     }
-    if (!sheetPath || !files[sheetPath]) sheetPath = Object.keys(files).filter((n) => n.startsWith('xl/worksheets/')).sort()[0];
+    if (!sheets.length) {
+      for (const path of Object.keys(files).filter((n) => n.startsWith('xl/worksheets/')).sort())
+        sheets.push({ name: path.split('/').pop(), visible: true, path });
+    }
+    let sheetIndex = typeof selection === 'number' ? selection
+      : typeof selection === 'string' ? sheets.findIndex((sheet) => sheet.name === selection)
+        : sheets.findIndex((sheet) => sheet.visible);
+    if (sheetIndex < 0 || !sheets[sheetIndex] || !sheets[sheetIndex].visible)
+      sheetIndex = sheets.findIndex((sheet) => sheet.visible);
+    const sheetPath = sheets[sheetIndex] && sheets[sheetIndex].path;
     if (!sheetPath) throw new Error('No worksheet found in this file.');
 
     const strings = [];
@@ -189,8 +221,14 @@
 
     const sheet = parse(sheetPath);
     const rows = [];
+    let hiddenRows = 0;
     for (const r of sheet.getElementsByTagName('row')) {
       const idx = parseInt(r.getAttribute('r'), 10) - 1;
+      if (isHiddenRow(r.getAttribute('hidden'))) {
+        rows[isNaN(idx) ? rows.length : idx] = [];
+        hiddenRows++;
+        continue;
+      }
       const row = [];
       for (const c of r.getElementsByTagName('c')) {
         const ref = c.getAttribute('r');
@@ -208,9 +246,19 @@
       rows[isNaN(idx) ? rows.length : idx] = row;
     }
     for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
+    const merges = Array.from(sheet.getElementsByTagName('mergeCell'))
+      .map((cell) => mergeRange(cell.getAttribute('ref') || ''))
+      .filter(Boolean);
+    Object.defineProperty(rows, 'hiddenRows', { value: hiddenRows });
+    Object.defineProperties(rows, {
+      merges: { value: merges },
+      sheetNames: { value: sheets.map((sheet) => sheet.name) },
+      sheetVisibility: { value: sheets.map((sheet) => sheet.visible) },
+      sheetIndex: { value: sheetIndex }
+    });
     return rows;
   }
 
-  root.TradeDocXlsx = { readXlsx, formatReportXlsx, MAX_ENTRY_SIZE, isEntrySizeAllowed };
+  root.TradeDocXlsx = { readXlsx, formatReportXlsx, MAX_ENTRY_SIZE, isEntrySizeAllowed, isHiddenRow };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocXlsx;
 })(globalThis);
