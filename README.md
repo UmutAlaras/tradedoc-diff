@@ -11,12 +11,6 @@
 
 One wrong quantity or HS code between the invoice and the packing list can hold a shipment at customs or start a week of e-mails with the supplier. TradeDoc Diff finds it before the goods leave.
 
-## Watch it in half a minute
-
-<a href="https://umutalaras.github.io/tradedoc-diff/docs/video-en.mp4"><img src="docs/video.jpg" width="560" alt="Play the video: the quantities 400 and 380 marked on an invoice and a packing list"></a>
-
-With sound and subtitles: [English](https://umutalaras.github.io/tradedoc-diff/docs/video-en.mp4) (34 s) · [Türkçe](https://umutalaras.github.io/tradedoc-diff/docs/video-tr.mp4) (32 s). Voice: elevenlabs.io.
-
 ## How it works
 
 1. **Drop** the invoice and the packing list. PDF, Excel and CSV can be mixed.
