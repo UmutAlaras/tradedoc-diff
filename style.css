@@ -147,6 +147,37 @@ summary { cursor: pointer; font-weight: 600; }
 .play tr.on-row .tick { animation: none; }
 @keyframes tick { from { opacity: 0; transform: scale(1.8); } }
 
+/* A PDF is shown as its own page; the marks lie on top. */
+.view-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.view-tools button { font-size: .82rem; }
+.view-tools .seg { border-color: var(--p-mute); }
+.view-tools .seg button { padding: 4px 10px; }
+.view-tools button[aria-pressed="true"] { background: #191b18; color: #fff; }
+.zoom[data-view] { background: none; border: 1px solid var(--p-mute); border-radius: 4px; padding: 4px 10px; }
+.paper :focus-visible { outline-color: #191b18; }
+.off-page { list-style: none; margin: 0 0 12px; padding: 0; }
+.off-page li { padding: 5px 9px; }
+.off-page .absent { color: var(--p-mute); }
+.off-page .gap { color: var(--red); font-weight: 600; border: 1.5px dashed var(--red); margin-bottom: 6px; }
+.off-page .on-row { background: var(--pen); color: #a81c10; }
+.paper .scroll:has(.pages) { padding: 0; }
+.pages { width: 100%; }
+.pages.zoom { width: calc(var(--pt) * 1.4px); }
+.page { margin: 0 auto; background: #fff; overflow: hidden; border-top: 1px solid var(--p-rule); }
+.leaf { position: relative; }
+.page canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.page .band, .page .mk { position: absolute; }
+.page .band::before { content: ""; position: absolute; inset: -3px -4px; mix-blend-mode: multiply; }
+.page .band.on-row::before { background: var(--pen); }
+.page .band .tick { position: absolute; right: calc(100% + 5px); top: 50%; transform: translateY(-50%); width: auto; line-height: 1; font-size: 11px; }
+.page .band.edge .tick { right: auto; left: 0; background: #fff; }
+.page .band.turned .tick { right: auto; left: 50%; top: auto; bottom: calc(100% + 5px); transform: translateX(-50%); } /* a page lying on its side */
+.page .mk.turned { border-bottom: 0; border-left: 2px solid var(--red); }
+.page .mk.turned.cur { border-color: transparent; }
+.page .band.small .tick { display: none; }
+.page .mk { border-bottom: 2px solid var(--red); cursor: pointer; }
+.page .mk.cur { border-color: transparent; }
+
 .all-lines { margin-top: 36px; border-top: 1px solid var(--rule); padding-top: 14px; }
 .all-lines h2 { margin: 22px 0 10px; }
 .all-lines .hint { margin-bottom: 8px; }
@@ -186,6 +217,7 @@ textarea { width: 100%; min-height: 300px; border: 0; border-top: 1px solid var(
 @media (max-width: 900px) {
   .papers { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .link { display: none; }
+  .pages { min-width: calc(var(--pt) * .7px); }
 }
 @media (max-width: 760px) {
   .local { order: 3; width: 100%; font-size: .85rem; }

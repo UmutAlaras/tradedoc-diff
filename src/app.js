@@ -5,6 +5,7 @@
   const C = globalThis.TradeDocCore;
   const I = globalThis.TradeDocI18n;
   const M = globalThis.TradeDocLetter;
+  const P = globalThis.TradeDocPdf;
   const $ = (id) => document.getElementById(id);
   const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
   const SIDES = ['invoice', 'packing'];
@@ -16,6 +17,7 @@
   const decisions = new Map();  // M.issueId(issue) -> 'invoice' | 'packing' | 'fix' | 'skip'
   let current = 0;
   let screen = 'start';
+  let pagesBig = false;         // PDF pages enlarged, both sides together
   let errorState = null;        // { key, args } so the message can be redrawn in another language
   let lang = I.pick();
   let mailLang = 'en', mailWritten = null;
@@ -173,7 +175,7 @@
       if (e && e.name === 'PasswordException') { const err = new Error(e.message); err.code = 'pdf_password'; throw err; }
       throw e;
     }
-    const pages = [];
+    const pages = [], views = [];
     try {
       if (!C.isPdfPageCountAllowed(doc.numPages)) {
         const error = new Error('PDF exceeds the page limit.');
@@ -181,16 +183,93 @@
         throw error;
       }
       for (let i = 1; i <= doc.numPages; i++) {
-        const tc = await (await doc.getPage(i)).getTextContent();
-        pages.push(globalThis.TradeDocPdf.wordsFromTextContent(tc.items));
+        const page = await doc.getPage(i), tc = await page.getTextContent(), { width, height, transform } = page.getViewport({ scale: 1 });
+        pages.push(P.wordsFromTextContent(tc.items));
+        views.push({ width, height, transform });
       }
     } finally { task.destroy(); }
-    return globalThis.TradeDocPdf.pagesToRows(pages);
+    return Object.assign(P.pagesToRows(pages), { views });
+  }
+
+  // ---------- the PDF page itself ----------
+  // The file is opened a second time to draw it, now with fonts. Missing fonts come from the computer, never from the internet.
+  function openPdf(doc) {
+    if (!doc.pdf) doc.pdf = Promise.all([loadPdfJs(), doc.file.arrayBuffer()]).then(([m, buf]) =>
+      m.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, useSystemFonts: true, verbosity: 0 }).promise);
+    return doc.pdf;
+  }
+  function closePdf(doc) {
+    if (!doc || !doc.pages) return;
+    doc.pages.forEach(release);
+    if (doc.pdf) doc.pdf.then((pdf) => pdf.loadingTask.destroy()).catch(() => {});
+    doc.pages = doc.pdf = null;
+  }
+  // One canvas per page, painted when it comes near the screen and emptied when it leaves, so long PDFs do not fill the memory.
+  const pageOf = new WeakMap();
+  const nearby = new IntersectionObserver((entries) => entries.forEach((e) => {
+    const page = pageOf.get(e.target);
+    if (e.isIntersecting) paint(page); else release(page);
+  }), { rootMargin: '100% 0px' });
+  function pagesOf(which) {
+    const doc = docs[which];
+    if (!doc.pages) doc.pages = doc.sheet.views.map((view, i) => {
+      const canvas = document.createElement('canvas'), page = { which, doc, number: i + 1, canvas, job: null };
+      canvas.setAttribute('role', 'img');
+      canvas.width = canvas.height = 0;
+      pageOf.set(canvas, page);
+      nearby.observe(canvas);
+      return page;
+    });
+    return doc.pages;
+  }
+  async function paint(page) {
+    if (page.job) return;
+    const job = page.job = {};
+    try {
+      const source = await (await openPdf(page.doc)).getPage(page.number);
+      if (page.job !== job) return;
+      const viewport = source.getViewport({ scale: Math.min(3, Math.max(2, devicePixelRatio * 1.4)) });
+      page.canvas.width = Math.round(viewport.width);
+      page.canvas.height = Math.round(viewport.height);
+      job.task = source.render({ canvas: page.canvas, viewport });
+      await job.task.promise;
+      page.canvas.dataset.painted = '';
+      if (page.used == null) { page.used = usedHeight(page.canvas); fold(page); }
+    } catch (e) {
+      if (page.job !== job || docs[page.which] !== page.doc) return; // stopped on purpose
+      closePdf(page.doc);
+      page.doc.pageFailed = true;
+      drawPaper(page.which);
+      select(current, false);
+    }
+  }
+  // How far down the page has ink, from 0 to 1. Read from the drawing, so stamps and signatures count too.
+  function usedHeight(canvas) {
+    const small = document.createElement('canvas'), w = small.width = 150, h = small.height = Math.round(150 * canvas.height / canvas.width);
+    const pen = small.getContext('2d', { willReadFrequently: true });
+    pen.drawImage(canvas, 0, 0, w, h);
+    const { data } = pen.getImageData(0, 0, w, h);
+    let last = data.length - 1;
+    while (last > 0 && (last % 4 === 3 || data[last] > 250)) last--;
+    return Math.min(1, Math.max(0.2, (Math.floor(last / 4 / w) + 1) / h + 0.03));
+  }
+  // Leave out the empty bottom of a page.
+  function fold(page) {
+    const view = page.doc.sheet.views[page.number - 1], sheet = page.canvas.closest('.page');
+    if (sheet) sheet.style.setProperty('aspect-ratio', view.width + ' / ' + view.height * (page.used || 1));
+    connect();
+  }
+  function release(page) {
+    if (page.job && page.job.task) page.job.task.cancel();
+    page.job = null;
+    page.canvas.width = page.canvas.height = 0;
+    delete page.canvas.dataset.painted;
   }
 
   function forgetDecisions() { sameItems = {}; decisions.clear(); current = 0; mailWritten = null; }
 
   function resetDoc(which) {
+    closePdf(docs[which]);
     C.clearDocument(docs, which);
     $('sheet-control-' + which).hidden = true;
     $('sheet-' + which).innerHTML = '';
@@ -232,13 +311,13 @@
     warning.textContent = T().same_sheet_warning;
   }
 
-  function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false) {
+  function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false, sheet) {
     resetDoc(which);
     forgetDecisions(); // decisions belong to the documents they were made for
     const t = C.detectTable(rows);
     if (t.headerRow < 0) { clearResults(); renderMapping(); showError('err_no_table', [name]); return; }
     docs[which] = {
-      name, rows, refs, hiddenRows, file, sheetNames: rows.sheetNames,
+      name, rows, refs, hiddenRows, file, sheet, sheetNames: rows.sheetNames,
       sheetVisibility: rows.sheetVisibility, sheetIndex: rows.sheetIndex, manualSheet,
       headerRow: t.headerRow, mapping: t.mapping, headers: t.headers
     };
@@ -278,7 +357,7 @@
         }
       }
       if (Array.isArray(data)) setDoc(which, file.name, data, undefined, data.hiddenRows || 0, file, manualSheet);
-      else setDoc(which, file.name, data.rows, data.refs, 0, file, manualSheet);
+      else setDoc(which, file.name, data.rows, data.refs, 0, file, manualSheet, data);
     } catch (e) {
       clearResults();
       if (e && e.code === 'pdf_no_text') showError('err_pdf_scanned', [file.name]);
@@ -501,7 +580,9 @@
     if (pressed) pressed.focus();
   }
 
-  // Draw one document from the lines that were read, so PDF, Excel and CSV look the same.
+  const pageShown = (doc) => !!(doc.sheet && doc.sheet.views && doc.file && !doc.pageFailed && doc.view !== 'lines');
+
+  // Draw one document: a PDF as its own pages, anything else from the lines that were read.
   function drawPaper(which) {
     const t = T(), r = lastResult, doc = docs[which], reading = readings[which], other = which === 'invoice' ? 'packing' : 'invoice';
     const numbersAt = new Map(), marked = new Set();
@@ -515,6 +596,7 @@
     const mark = (at, html) => (marked.has(cellKey(at)) ? `<span class="mk" data-cell="${esc(cellKey(at))}">${html}</span>` : html);
     const rowAttrs = (key) => ` data-row="${esc(key)}"${numbersAt.has(key) ? ` data-i="${numbersAt.get(key)[0]}"` : ''}`;
 
+    const onPage = pageShown(doc);
     // The heading: what the document says about itself. A detail only the other side has is shown as absent.
     const declared = reading.declared, mapping = doc.mapping;
     const details = Object.assign({}, reading.references, { buyer: reading.details.buyer, consignee: reading.details.consignee, currency: (reading.details.currencies || []).join(', '), delivery_term: reading.details.delivery_term && reading.details.delivery_term.text });
@@ -560,16 +642,21 @@
       }
       if (!gaps.has(after)) gaps.set(after, []);
       const item = theirItems[pair[other].lines[0]];
-      gaps.get(after).push(`<tr class="gap"${rowAttrs(spotKey(at))}><td colspan="${cols.length + 1}">${esc(t.gap(r.key === 'sku' ? itemName(item) : item.description || itemName(item)))}</td></tr>`);
+      const text = esc(t.gap(r.key === 'sku' ? itemName(item) : item.description || itemName(item)));
+      gaps.get(after).push(onPage ? `<li class="gap"${rowAttrs(spotKey(at))}>${text}</li>` : `<tr class="gap"${rowAttrs(spotKey(at))}><td colspan="${cols.length + 1}">${text}</td></tr>`);
     }));
     const gapRows = (n) => (gaps.get(n) || []).join('');
 
-    const rows = reading.items.map((item, line) => {
-      const key = spotKey({ doc: which, line }), found = numbersAt.get(key), pair = pairOf.get(line);
+    const tickOf = (tag, line) => {
+      const found = numbersAt.get(spotKey({ doc: which, line })), pair = pairOf.get(line);
       const compared = pair && pair.invoice && pair.packing && !pair.suggested;
-      const tick = found ? `<td class="tick x"><span class="sr-only">${esc(t.line_marks(''))}</span>${found.map((i) => i + 1).join(', ')}</td>`
-        : compared ? `<td class="tick">✓<span class="sr-only">${esc(t.line_ok)}</span></td>` : `<td class="tick none" title="${esc(t.line_unchecked)}">–<span class="sr-only">${esc(t.line_unchecked)}</span></td>`;
-      return `<tr${rowAttrs(key)}>${tick}${cols.map((f) => cell(item, line, f)).join('')}</tr>${gapRows(line)}`;
+      return found ? `<${tag} class="tick x"><span class="sr-only">${esc(t.line_marks(''))}</span>${found.map((i) => i + 1).join(', ')}</${tag}>`
+        : compared ? `<${tag} class="tick">✓<span class="sr-only">${esc(t.line_ok)}</span></${tag}>` : `<${tag} class="tick none" title="${esc(t.line_unchecked)}">–<span class="sr-only">${esc(t.line_unchecked)}</span></${tag}>`;
+    };
+    if (onPage) { drawPages(which, { numbersAt, rowAttrs, tickOf, gaps: [...gaps.values()].flat() }); return; }
+
+    const rows = reading.items.map((item, line) => {
+      return `<tr${rowAttrs(spotKey({ doc: which, line }))}>${tickOf('td', line)}${cols.map((f) => cell(item, line, f)).join('')}</tr>${gapRows(line)}`;
     }).join('');
 
     // The totals the document declares; without them, the sum of its lines, marked as ours.
@@ -581,16 +668,82 @@
       return `<td class="n">${v == null ? '' : mark({ doc: which, total: f }, show(f, v))}</td>`;
     }).join('')}</tr>`;
 
-    const notes = [doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', doc.refs ? t.pdf_note : ''].filter(Boolean);
+    const notes = [doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', doc.pageFailed ? t.page_failed : '', doc.refs ? t.pdf_note : ''].filter(Boolean);
     const paper = $('paper-' + which);
     paper.setAttribute('aria-label', t[which]);
-    paper.innerHTML = `<h2>${esc(t[which])}</h2><p class="file">${esc(doc.name)}</p>${notes.map((n) => `<p class="file">${esc(n)}</p>`).join('')}
+    paper.innerHTML = `<h2>${esc(t[which])}</h2><p class="file">${esc(doc.name)}</p>${notes.map((n) => `<p class="file">${esc(n)}</p>`).join('')}${viewTools(doc)}
       <dl class="meta">${meta.join('')}</dl>
       <div class="scroll"><table><thead><tr><th><span class="sr-only">${esc(t.issues)}</span></th>${cols.map((f) => `<th scope="col" class="${numeric(f) ? 'n' : ''}">${esc(doc.headers[mapping[f]] || fieldLabel(f))}</th>`).join('')}</tr></thead>
       <tbody>${gapRows(-1)}${rows}</tbody><tfoot>${foot}</tfoot></table></div>`;
     $$('tbody tr', paper).forEach((row, i) => row.style.setProperty('--r', Math.min(i, 12)));
   }
+  // PDF only: the page itself or the lines read from it.
+  function viewTools(doc) {
+    if (!doc.sheet || !doc.sheet.views || !doc.file || doc.pageFailed) return '';
+    const t = T(), page = pageShown(doc);
+    return `<div class="view-tools"><div class="seg" role="group" aria-label="${esc(t.view)}"><button type="button" data-view="page" aria-pressed="${page}">${esc(t.page_view)}</button><button type="button" data-view="lines" aria-pressed="${!page}">${esc(t.lines_view)}</button></div>${page ? `<button type="button" class="zoom" data-view="zoom" aria-pressed="${!!pagesBig}">${esc(t.enlarge)}</button>` : ''}</div>`;
+  }
+
+  // The PDF pages with the marks on top. Marks are placed in percent, so they stay right at any size.
+  function drawPages(which, { numbersAt, rowAttrs, tickOf, gaps }) {
+    const t = T(), r = lastResult, doc = docs[which], reading = readings[which], sheet = doc.sheet, { mapping } = doc;
+    const paper = $('paper-' + which), other = which === 'invoice' ? 'packing' : 'invoice', names = L().details || I.LANGS.en.details;
+    const pages = pagesOf(which), widest = Math.max(...sheet.views.map((v) => v.width));
+    const rowAt = new Map(sheet.refs.map((ref, i) => [ref.page + ':' + ref.line, i]));
+    const rowOf = (line) => { const { page, line: n } = reading.items[line].row; return rowAt.get(page + ':' + n); };
+    const missing = gaps.slice(), marks = pages.map(() => []), placed = new Set();
+    const put = (box, html) => { marks[box.page - 1].push({ box: P.toPage(box, sheet.views[box.page - 1]), html }); };
+
+    reading.items.forEach((item, line) => {
+      const box = P.rowBox(sheet, rowOf(line)), key = spotKey({ doc: which, line });
+      if (box) put(box, `<div class="band"${rowAttrs(key)}>${tickOf('span', line)}</div>`);
+    });
+    r.issues.forEach((issue) => issue.at.forEach((at) => {
+      const key = cellKey(at);
+      if (at.doc !== which || at.missing != null || placed.has(key)) return;
+      placed.add(key);
+      const i = r.issues.findIndex((other) => other.at.some((a) => cellKey(a) === key));
+      if (at.line != null) {
+        const col = [at.field, at.field === 'carton_no' ? 'cartons' : 'sku', 'description'].map((f) => mapping[f]).find((c) => c != null);
+        const box = col == null ? null : P.cellBox(sheet, rowOf(at.line), col);
+        if (box) put(box, `<span class="mk" data-cell="${esc(key)}"></span>`);
+        return;
+      }
+      const place = at.total ? reading.places.totals[at.total] : reading.places.details[at.detail];
+      const box = place && P.cellBox(sheet, place.row, place.col, place.text), name = at.total ? fieldLabel(at.total) : names[at.detail];
+      const row = `data-row="${esc(at.total ? spotKey(at) + ':' + at.total : spotKey(at))}" data-i="${i}"`;
+      // Every difference is shown: what has no place on the page stands above it.
+      if (box) { put(box, `<div class="band small" ${row}><span class="tick x">${i + 1}</span></div>`); put(box, `<span class="mk" data-cell="${esc(key)}"></span>`); }
+      else missing.push(`<li ${row}><span class="mk" data-cell="${esc(key)}">${esc(name)}</span></li>`);
+    }));
+    const mine = Object.assign({}, reading.references, reading.details), theirs = Object.assign({}, readings[other].references, readings[other].details);
+    for (const f of ['invoice_number', 'delivery_term', 'currency']) if (!mine[f] && theirs[f]) missing.push(`<li class="absent">${esc(names[f])}: ${esc(t.not_written)}</li>`);
+
+    paper.setAttribute('aria-label', t[which]);
+    paper.innerHTML = `<h2>${esc(t[which])}</h2><p class="file">${esc(doc.name)}</p>${viewTools(doc)}
+      ${missing.length ? `<ul class="off-page">${missing.join('')}</ul>` : ''}
+      <div class="scroll"><div class="pages${pagesBig ? ' zoom' : ''}">${pages.map(() => '<div class="page"><div class="leaf"></div></div>').join('')}</div></div>`;
+    paper.querySelector('.pages').style.setProperty('--pt', widest);
+    $$('.page', paper).forEach((el, i) => {
+      const view = sheet.views[i], leaf = el.firstChild;
+      el.style.setProperty('width', view.width / widest * 100 + '%');
+      leaf.style.setProperty('aspect-ratio', view.width + ' / ' + view.height);
+      leaf.innerHTML = marks[i].map((m) => m.html).join('');
+      [...leaf.children].forEach((mark, n) => { for (const side of ['left', 'top', 'width', 'height']) mark.style.setProperty(side, marks[i][n].box[side] + '%'); mark.style.setProperty('--r', Math.min(n, 12)); mark.classList.toggle('edge', marks[i][n].box.left < 4); mark.classList.toggle('turned', Math.abs(view.transform[0]) < 0.01); });
+      pages[i].canvas.setAttribute('aria-label', t.page_of(i + 1, pages.length));
+      leaf.prepend(pages[i].canvas);
+      fold(pages[i]);
+    });
+  }
   for (const which of SIDES) $('paper-' + which).addEventListener('click', (e) => {
+    const button = e.target.closest('[data-view]');
+    if (button) {
+      const doc = docs[which], view = button.dataset.view;
+      if (view === 'zoom') { pagesBig = !pagesBig; SIDES.forEach(drawPaper); } else { doc.view = view; drawPaper(which); }
+      select(current, false);
+      $('paper-' + which).querySelector(`[data-view="${view}"]`).focus();
+      return;
+    }
     const mark = e.target.closest('.mk'), row = e.target.closest('[data-i]');
     if (mark) select(lastResult.issues.findIndex((i) => i.at.some((a) => cellKey(a) === mark.dataset.cell)), false);
     else if (row) select(Number(row.dataset.i), false);
@@ -614,8 +767,12 @@
       table.scrollLeft += c.left + c.width / 2 - p.left - p.width / 2;
     }
     const pick = $('list').querySelector('[aria-current]');
-    if (focus) pick.focus();
-    else { // scroll the list, never the page
+    if (focus) {
+      pick.focus({ preventScroll: false });
+      // The list stays in place beside the documents, so bring the mark into view when it is not.
+      const mark = document.querySelector('.mk.cur') || document.querySelector('.on-row'), b = mark && mark.getBoundingClientRect();
+      if (b && matchMedia('(min-width: 1081px)').matches && (b.top < 0 || b.bottom > innerHeight)) mark.scrollIntoView({ block: 'center', inline: 'nearest' });
+    } else { // scroll the list, never the page
       const side = $('list').closest('.side'), box = side.getBoundingClientRect(), row = pick.closest('li').getBoundingClientRect();
       if (row.bottom > box.bottom) side.scrollTop += row.bottom - box.bottom; else if (row.top < box.top) side.scrollTop -= box.top - row.top;
     }

@@ -291,31 +291,45 @@
     return number ? parseNumber(number[0], style) : null;
   }
 
-  function extractDeclaredTotals(rows, headerRow, mapping, styleOverride) {
-    const totals = {};
+  // "places", when given, is filled with where each value was read: { field: { row, col, text } }.
+  // PDFs use it to mark the value on the page.
+  function extractDeclaredTotals(rows, headerRow, mapping, styleOverride, places) {
+    const totals = {}, seen = {};
+    // The cell that holds the number written after a label.
+    const cellAfter = (r, end) => {
+      let at = 0;
+      const cells = (rows[r] || []).map((c, col) => { const text = String(c == null ? '' : c), start = at; at += text.length + 1; return { text, col, start }; });
+      const lead = /^\s*/.exec(cells.map((c) => c.text).join(' '))[0].length;
+      const hit = cells.find((c) => /\d/.test(c.text.slice(Math.max(0, end + lead - c.start))));
+      if (!hit) return null;
+      const number = /[-+]?\d[\d.,]*/.exec(hit.text.slice(Math.max(0, end + lead - hit.start)));
+      return { row: r, col: hit.col, text: number[0] };
+    };
     const style = styleOverride || detectNumberStyle(rows, headerRow == null ? -1 : headerRow, mapping || {});
     const tableSubtotalRows = [];
     const tableFinalRows = [];
+    const rowNumber = new Map();
     if (mapping) {
       for (let r = headerRow + 1; r < rows.length; r++) {
         const row = rows[r] || [];
         const first = String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim();
         if (!isTableTotal(first)) continue;
         (isTableSubtotal(first) ? tableSubtotalRows : tableFinalRows).push(row);
+        rowNumber.set(row, r);
       }
     }
     const tableValues = (tableRows) => {
-      const values = {};
+      const values = {}, where = {};
       const fieldMap = { cartons: 'cartons', net_weight: 'net_weight', gross_weight: 'gross_weight', quantity: 'quantity', amount: 'subtotal' };
       for (const row of tableRows) {
         for (const [field, target] of Object.entries(fieldMap)) {
           if (mapping[field] != null) {
             const n = parseNumber(row[mapping[field]], style);
-            if (n != null) values[target] = n;
+            if (n != null) { values[target] = n; where[target] = { row: rowNumber.get(row), col: mapping[field], text: String(row[mapping[field]]).trim() }; }
           }
         }
       }
-      return values;
+      return { values, where };
     };
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r] || [];
@@ -332,7 +346,7 @@
           const match = labelMatch(text, label);
           if (!match) continue;
           const n = extractAfterLabel(text, match, style);
-          if (n != null) { totals[field] = n; break; }
+          if (n != null) { totals[field] = n; seen[field] = cellAfter(r, match.index + match[0].length); break; }
         }
         // Other languages, never inside an item row: "Seguro" may also be part of a product name.
         const isItem = mapping && mapping.quantity != null && r > headerRow && parseNumber(row[mapping.quantity], style) != null;
@@ -341,17 +355,22 @@
         for (const label of W.DECLARED[field] || []) {
           const match = labelMatch(folded, label);
           const n = match ? extractAfterLabel(folded, match, style) : null;
-          if (n != null) { totals[field] = n; break; }
+          if (n != null) { totals[field] = n; seen[field] = cellAfter(r, match.index + match[0].length); break; }
         }
       }
     }
-    Object.assign(totals, tableValues(tableFinalRows));
+    const final = tableValues(tableFinalRows);
+    Object.assign(totals, final.values);
+    Object.assign(seen, final.where);
     if (tableSubtotalRows.length === 1) {
-      for (const [field, value] of Object.entries(tableValues(tableSubtotalRows)))
-        if (totals[field] == null) totals[field] = value;
+      const sub = tableValues(tableSubtotalRows);
+      for (const [field, value] of Object.entries(sub.values))
+        if (totals[field] == null) { totals[field] = value; seen[field] = sub.where[field]; }
     }
     if (totals.total_amount == null && totals.subtotal != null) totals.amount = totals.subtotal;
     else if (totals.total_amount != null) totals.amount = totals.total_amount;
+    seen.amount = totals.total_amount == null ? seen.subtotal : seen.total_amount;
+    if (places) for (const [field, place] of Object.entries(seen)) if (place && totals[field] != null) places[field] = place;
     return totals;
   }
 
@@ -363,10 +382,11 @@
 
   for (const [field, labels] of Object.entries(W.REFERENCES)) REFERENCE_LABELS[field].push(...labels);
 
-  function extractReferences(rows, headerRow) {
+  function extractReferences(rows, headerRow, places) {
     const refs = {};
-    for (const row of rows) {
-      const cells = (row || []).map((c) => String(c == null ? '' : c).trim()).filter(Boolean);
+    for (let r = 0; r < rows.length; r++) {
+      const filled = (rows[r] || []).map((c, col) => ({ text: String(c == null ? '' : c).trim(), col })).filter((c) => c.text);
+      const cells = filled.map((c) => c.text);
       for (let i = 0; i < cells.length; i++) {
         const cell = cells[i];
         for (const [field, labels] of Object.entries(REFERENCE_LABELS)) {
@@ -375,8 +395,9 @@
             const match = labelMatch(cell, label);
             if (!match) continue;
             const tidy = (text) => splitLabels(text.replace(/^[\s.:：#-]+/, ''))[0]; // "Invoice No." and "INV-1  Date: ..." too
-            const value = tidy(cell.slice(match.index + match[0].length)) || tidy(cells[i + 1] || '');
+            const own = tidy(cell.slice(match.index + match[0].length)), value = own || tidy(cells[i + 1] || '');
             if (value) refs[field] = value;
+            if (value && places) places[field] = { row: r, col: filled[own ? i : i + 1].col, text: value };
             break;
           }
         }
@@ -498,6 +519,28 @@
     }
     if (currencies.length) { details.currency = currencies[0]; details.currencies = currencies; }
     return details;
+  }
+
+  // Where the details were read. Their values are copied from one cell, so the first cell outside the items that holds the value is the place.
+  function placeDetails(rows, headerRow, mapping, details, places) {
+    const isItem = (r) => r > headerRow && COMPARE_NUM.some((f) => mapping[f] != null && parseNumber((rows[r] || [])[mapping[f]]) != null);
+    const find = (test) => {
+      for (let r = 0; r < rows.length; r++) {
+        if (isItem(r)) continue;
+        const row = rows[r] || [];
+        for (let col = 0; col < row.length; col++) {
+          const text = test(String(row[col] == null ? '' : row[col]));
+          if (text) return { row: r, col, text };
+        }
+      }
+      return null;
+    };
+    const holds = (value) => (cell) => (cell.normalize('NFKC').includes(value) ? value : '');
+    for (const role of ['buyer', 'consignee']) if (details[role]) places[role] = find(holds(details[role]));
+    const term = details.delivery_term;
+    if (term) places.delivery_term = find(holds(term.text)) || find((cell) => { const t = parseTerm(cell, true); return t && t.code === term.code ? t.code : ''; });
+    if (details.currency) places.currency = find((cell) => (CURRENCY_CODE.test(cell) && currencyIn(cell) === details.currency ? details.currency : ''));
+    for (const f of Object.keys(places)) if (!places[f]) delete places[f];
   }
 
   const LEGAL_FORMS = new Set('ltd limited co company inc incorporated corp corporation llc llp plc gmbh mbh ag kg ohg ug bv nv sa sas sarl srl spa sl slu ab as oy aps pty pte sti san tic ticaret sanayi limited sirketi anonim ve and und et y'.split(' '));
@@ -1127,11 +1170,14 @@
   function readDocument(rows, table, options) {
     const o = options || {};
     const filled = fillMerged(rows, rows.merges, table.mapping);
+    const places = { totals: {}, details: {} };
+    const details = extractDetails(rows, table.headerRow, table.mapping);
+    placeDetails(rows, table.headerRow, table.mapping || {}, details, places.details);
     return {
       items: extractItems(filled, table.headerRow, table.mapping, o.refs, o.numberStyle),
-      declared: extractDeclaredTotals(rows, table.headerRow, table.mapping, o.numberStyle),
-      references: extractReferences(rows, table.headerRow),
-      details: extractDetails(rows, table.headerRow, table.mapping),
+      declared: extractDeclaredTotals(rows, table.headerRow, table.mapping, o.numberStyle, places.totals),
+      references: extractReferences(rows, table.headerRow, places.details),
+      details, places,
       ambiguous: !o.numberStyle && hasAmbiguousNumbers(rows, table.headerRow, table.mapping),
       mergedNumbers: filled.hasNumericMerge
     };

@@ -3,6 +3,7 @@
 ## 3.0.0 (not released yet)
 
 - **New look and flow.** The two documents are drawn side by side and every difference is marked on them. Decide which one is right, then copy a correction e-mail in English or Turkish.
+- PDFs are shown as their own pages, with the marks on top. One click shows the lines that were read instead.
 - Items without an item number are matched by similar descriptions. When it is not certain, the app asks whether they are the same product.
 - Reads column headings in German, Spanish, French, Chinese and Turkish.
 - New checks: overlapping, skipped and shared carton numbers, buyer, delivery term (Incoterms) and currency. What is missing in a document is reported as not checked.
