@@ -6,103 +6,170 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'">
 <title>TradeDoc Diff — check a commercial invoice against its packing list</title>
 <meta name="description" content="Compare a commercial invoice and a packing list in your browser. Finds quantity, weight, HS code and missing-item mismatches. Files never leave your computer.">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <div class="title-row">
-      <h1>TradeDoc Diff</h1>
-      <div class="lang" role="group" aria-label="Language">
-        <button type="button" data-lang="en">EN</button>
-        <button type="button" data-lang="tr">TR</button>
-      </div>
+<header class="bar">
+  <button type="button" class="brand" id="home"><span class="mark" aria-hidden="true"></span>TradeDoc Diff</button>
+  <p class="local" data-i18n="local">Your files never leave this computer</p>
+  <div class="bar-tools">
+    <div class="seg lang" role="group" data-i18n-label="language" aria-label="Language">
+      <button type="button" data-lang="en" aria-label="English">EN</button><button type="button" data-lang="tr" aria-label="Türkçe">TR</button>
     </div>
-    <p class="tag" data-i18n="tag">Check a commercial invoice against its packing list before the shipment does it for you.</p>
-    <p class="privacy" data-i18n="privacy">🔒 Runs entirely in your browser. Your files are never uploaded anywhere.</p>
+    <button type="button" class="btn quiet" id="open-settings" aria-expanded="false" aria-controls="settings" data-i18n="settings">Settings</button>
+    <button type="button" class="btn quiet" id="again" data-i18n="new_check" hidden>New check</button>
   </div>
 </header>
 
-<main class="wrap">
-  <section class="inputs">
-    <div class="file-group">
-      <div class="drop" id="drop-invoice" data-doc="invoice" role="button" tabindex="0" aria-labelledby="invoice-title">
-        <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
-        <span class="drop-title" id="invoice-title" data-i18n="invoice">Commercial invoice</span>
-        <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
-        <span class="drop-file"></span>
-      </div>
-      <p class="hidden-row-note" id="hidden-invoice" hidden></p>
-      <label class="sheet-control" id="sheet-control-invoice" hidden><span data-i18n="sheet">Sheet</span>
-        <select id="sheet-invoice"></select>
-      </label>
+<main>
+  <p id="error" class="alert" role="alert" hidden></p>
+  <p id="same-sheet-warning" class="alert" role="status" hidden></p>
+
+  <section id="settings" class="settings" aria-labelledby="settings-title" hidden>
+    <div class="settings-head">
+      <h2 id="settings-title" data-i18n="settings">Settings</h2>
+      <button type="button" class="btn quiet" id="close-settings" data-i18n="close">Close</button>
     </div>
-    <div class="file-group">
-      <div class="drop" id="drop-packing" data-doc="packing" role="button" tabindex="0" aria-labelledby="packing-title">
-        <input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
-        <span class="drop-title" id="packing-title" data-i18n="packing">Packing list</span>
-        <span class="drop-hint" data-i18n="drop_hint">Drop an Excel, CSV or PDF file, or click to choose</span>
-        <span class="drop-file"></span>
+    <div class="settings-grid">
+      <div>
+        <h3 data-i18n="settings_reading">Reading</h3>
+        <label class="field"><span data-i18n="tolerance">Weight tolerance</span>
+          <span class="with-unit"><input type="number" id="tolerance" value="0.5" min="0" max="20" step="0.1"> %</span>
+        </label>
+        <label class="field"><span data-i18n="number_style">Decimal style</span>
+          <select id="number-style">
+            <option value="auto" data-i18n="number_auto">Auto</option>
+            <option value="dot" data-i18n="number_dot">1,234.56</option>
+            <option value="comma" data-i18n="number_comma">1.234,56</option>
+          </select>
+        </label>
+        <p class="hint" data-i18n="mapping_hint">If a column was matched wrongly, change it here; the check runs again at once.</p>
       </div>
-      <p class="hidden-row-note" id="hidden-packing" hidden></p>
-      <label class="sheet-control" id="sheet-control-packing" hidden><span data-i18n="sheet">Sheet</span>
-        <select id="sheet-packing"></select>
-      </label>
+      <div>
+        <h3 data-i18n="invoice">Commercial invoice</h3>
+        <label class="field" id="sheet-control-invoice" hidden><span data-i18n="sheet">Sheet</span><select id="sheet-invoice"></select></label>
+        <div id="map-invoice"></div>
+      </div>
+      <div>
+        <h3 data-i18n="packing">Packing list</h3>
+        <label class="field" id="sheet-control-packing" hidden><span data-i18n="sheet">Sheet</span><select id="sheet-packing"></select></label>
+        <div id="map-packing"></div>
+      </div>
     </div>
   </section>
-  <p id="same-sheet-warning" class="same-sheet-warning" role="status" hidden></p>
 
-  <div class="actions">
-    <button type="button" id="load-sample" class="ghost" data-i18n="sample">Try with sample documents</button>
-    <button type="button" id="load-sample-pdf" class="ghost" data-i18n="sample_pdf">Try with sample PDFs</button>
-    <label class="tol"><span data-i18n="tolerance">Weight tolerance</span>
-      <input type="number" id="tolerance" value="0.5" min="0" max="20" step="0.1"> %
-    </label>
-    <label class="tol"><span data-i18n="number_style">Decimal style</span>
-      <select id="number-style">
-        <option value="auto" data-i18n="number_auto">Auto</option>
-        <option value="dot" data-i18n="number_dot">1,234.56</option>
-        <option value="comma" data-i18n="number_comma">1.234,56</option>
-      </select>
-    </label>
-  </div>
-
-  <p id="error" class="error" role="alert" hidden></p>
-  <p id="pdf-note" class="note" hidden data-i18n="pdf_note">PDF tables are rebuilt from the position of the words. Open "Columns detected" to check them.</p>
-
-  <details id="mapping" class="mapping" hidden>
-    <summary data-i18n="mapping">Columns detected — click to check or change</summary>
-    <p class="note mapping-hint" data-i18n="mapping_hint">If a column was matched wrongly, change it here; the check runs again at once.</p>
-    <div class="mapping-grid">
-      <div><h3 data-i18n="invoice">Invoice</h3><div id="map-invoice"></div></div>
-      <div><h3 data-i18n="packing">Packing list</h3><div id="map-packing"></div></div>
+  <!-- 1. Drop -->
+  <section id="start" class="screen">
+    <div class="intro">
+      <h1><span data-i18n="head_a">Do the invoice and the packing list say </span><span class="hl" data-i18n="head_mark">the same thing</span><span data-i18n="head_b">?</span></h1>
+      <p data-i18n="intro">Drop the two documents. Every figure that does not match is marked on the document itself.</p>
     </div>
-  </details>
+    <div class="desk">
+      <button type="button" class="blank" id="drop-invoice" data-doc="invoice">
+        <span class="blank-type" data-i18n="invoice">Commercial invoice</span>
+        <span class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="blank-do" id="do-invoice">Drop the invoice or choose a file</span>
+        <span class="blank-kind" id="kind-invoice">PDF, Excel or CSV</span>
+      </button>
+      <button type="button" class="blank" id="drop-packing" data-doc="packing">
+        <span class="blank-type" data-i18n="packing">Packing list</span>
+        <span class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="blank-do" id="do-packing">Drop the packing list or choose a file</span>
+        <span class="blank-kind" id="kind-packing">PDF, Excel or CSV</span>
+      </button>
+      <input type="file" id="file-invoice" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
+      <input type="file" id="file-packing" accept=".csv,.xlsx,.xls,.tsv,.txt,.pdf" hidden>
+    </div>
+    <p class="try" id="back-to-result" hidden><button type="button" class="btn" id="to-result" data-i18n="to_result">Back to the result</button></p>
+    <p class="try"><span data-i18n="no_documents">No documents at hand?</span>
+      <button type="button" class="btn" id="load-sample" data-i18n="sample">Open the sample shipment</button>
+      <button type="button" class="btn quiet" id="load-sample-pdf" data-i18n="sample_pdf">The same sample as PDF</button>
+    </p>
+    <div class="checks">
+      <h2 data-i18n="checks">What it checks</h2>
+      <dl>
+        <div><dt data-i18n="checks_goods">Goods</dt><dd data-i18n="checks_goods_text">Missing items, quantity, unit, HS code, origin</dd></div>
+        <div><dt data-i18n="checks_cartons">Cartons and weight</dt><dd data-i18n="checks_cartons_text">Carton count, repeated or skipped carton numbers, net and gross weight</dd></div>
+        <div><dt data-i18n="checks_money">Money</dt><dd data-i18n="checks_money_text">Line arithmetic, totals, currency</dd></div>
+        <div><dt data-i18n="checks_document">Document</dt><dd data-i18n="checks_document_text">Invoice number, buyer, delivery term</dd></div>
+      </dl>
+    </div>
+  </section>
 
-  <section id="results" hidden>
-    <div id="summary" class="summary" aria-live="polite" aria-atomic="true"></div>
-    <h2 data-i18n="issues">Issues</h2>
-    <ul id="issues" class="issues"></ul>
-    <h2 data-i18n="totals">Totals</h2>
-    <table id="totals" class="grid"></table>
-    <h2 data-i18n="lines">Line by line</h2>
-    <p class="note" id="match-note"></p>
-    <div class="scroll"><table id="lines" class="grid"></table></div>
-    <div class="actions"><button type="button" id="export" data-i18n="export">Download report (Excel)</button></div>
+  <!-- 2. See and decide -->
+  <section id="result" class="screen" hidden>
+    <div class="verdict">
+      <div>
+        <h1 id="verdict-title" aria-live="polite" tabindex="-1"></h1>
+        <p id="verdict-why"></p>
+        <p id="verdict-count"></p>
+      </div>
+      <div class="verdict-actions">
+        <button type="button" class="btn quiet" id="export" data-i18n="export">Download report (Excel)</button>
+        <button type="button" class="btn" id="to-mail"><span data-i18n="mail">Correction e-mail</span> <span id="decided"></span></button>
+      </div>
+    </div>
+    <div class="work">
+      <div class="side">
+        <nav class="issues" id="issues" data-i18n-label="issues" aria-label="Differences found">
+          <ol id="list"></ol>
+          <p class="keys" id="keys"><span data-i18n="keys_hint">Move between differences with</span> <kbd>↑</kbd> <kbd>↓</kbd></p>
+        </nav>
+        <div id="answers" class="answers" hidden><h2 data-i18n="answers">Your answers</h2><ul id="answer-list"></ul></div>
+        <details id="notes" class="notes"><summary id="notes-title"></summary><ul id="notes-list"></ul></details>
+      </div>
+      <div class="papers" id="papers">
+        <svg class="link" id="link" aria-hidden="true"><path/><circle r="4"/><circle r="4"/></svg>
+        <article class="paper" id="paper-invoice" tabindex="0"></article>
+        <article class="paper" id="paper-packing" tabindex="0"></article>
+      </div>
+    </div>
+    <details class="all-lines" id="all-lines">
+      <summary data-i18n="all_lines">All lines and totals side by side</summary>
+      <h2 data-i18n="totals">Totals</h2>
+      <div class="scroll"><table id="totals" class="grid"></table></div>
+      <h2 data-i18n="lines">Line by line</h2>
+      <p class="hint" id="match-note"></p>
+      <div class="scroll"><table id="lines" class="grid"></table></div>
+    </details>
+  </section>
+
+  <!-- 3. Send -->
+  <section id="mail" class="screen" hidden>
+    <div class="verdict">
+      <div><h1 id="mail-title" tabindex="-1" data-i18n="mail_title">Send it to your supplier</h1><p data-i18n="mail_hint">The text follows your decisions.</p></div>
+      <button type="button" class="btn quiet" id="from-mail" data-i18n="mail_back">Back to the documents</button>
+    </div>
+    <div class="send">
+      <div class="letter">
+        <div class="letter-top">
+          <div class="seg" role="group" data-i18n-label="mail_language" aria-label="E-mail language">
+            <button type="button" data-mail-lang="en" aria-pressed="true">English</button><button type="button" data-mail-lang="tr" aria-pressed="false">Türkçe</button>
+          </div>
+          <button type="button" class="btn" id="copy" data-i18n="mail_copy">Copy text</button>
+        </div>
+        <label class="sr-only" for="text" data-i18n="mail_text">E-mail text</label>
+        <textarea id="text" spellcheck="false"></textarea>
+      </div>
+      <div class="issues"><h2 data-i18n="decisions">Your decisions</h2><ol id="recap"></ol><p class="keys" data-i18n="decisions_hint">Click a difference to change it.</p></div>
+    </div>
   </section>
 </main>
 
-<footer class="wrap foot">
+<footer class="foot">
   <p><span data-i18n="foot">Open source under the MIT license. Results are a helper, not a customs declaration — always check the originals.</span>
-  <a href="https://github.com/UmutAlaras/tradedoc-diff" data-i18n="source">Source code on GitHub</a> · <a href="https://github.com/UmutAlaras/tradedoc-diff/blob/main/CHANGELOG.md">v2.2</a></p>
+  <a href="https://github.com/UmutAlaras/tradedoc-diff" data-i18n="source">Source code on GitHub</a> · <a href="https://github.com/UmutAlaras/tradedoc-diff/blob/main/CHANGELOG.md" id="version">Version</a></p>
 </footer>
+<p id="toast" role="status"></p>
 
-<script src="src/core.js?v=10"></script>
-<script src="src/i18n.js?v=10"></script>
-<script src="src/xlsx.js?v=10"></script>
-<script src="src/samples.js?v=10"></script>
-<script src="src/pdf.js?v=10"></script>
-<script src="src/report.js?v=10"></script>
-<script src="src/app.js?v=10"></script>
+<script src="src/words.js?v=31"></script>
+<script src="src/core.js?v=31"></script>
+<script src="src/i18n.js?v=31"></script>
+<script src="src/xlsx.js?v=31"></script>
+<script src="src/samples.js?v=31"></script>
+<script src="src/pdf.js?v=31"></script>
+<script src="src/report.js?v=31"></script>
+<script src="src/letter.js?v=31"></script>
+<script src="src/app.js?v=31"></script>
 </body>
 </html>

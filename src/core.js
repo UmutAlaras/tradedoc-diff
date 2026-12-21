@@ -1,6 +1,8 @@
 // TradeDoc Diff — comparison core. Pure functions, no DOM. Works in the browser and in Node.
 (function (root) {
   'use strict';
+  const W = root.TradeDocWords || (typeof require !== 'undefined' ? require('./words.js') : null);
+  const VERSION = '3.0.0'; // shown in the page footer; keep it equal to package.json
 
   // Canonical fields and the header names that commonly mean them.
   const FIELDS = {
@@ -10,6 +12,7 @@
     quantity: ['qty', 'quantity', 'pcs', 'pieces', 'units', 'qty pcs', 'quantity pcs', 'total qty', 'amount pcs'],
     unit: ['unit', 'uom', 'unit of measure', 'units of measure'],
     cartons: ['cartons', 'ctns', 'ctn', 'packages', 'pkgs', 'no of packages', 'number of packages', 'boxes', 'cases', 'carton qty'],
+    carton_no: ['carton no', 'carton nos', 'carton number', 'carton numbers', 'ctn no', 'ctn nos', 'ctns no', 'c no', 'case no', 'case number', 'package no', 'package number', 'box no', 'box number'],
     net_weight: ['net weight', 'net wt', 'nw', 'n w', 'net', 'net kg', 'net weight kg', 'total net weight'],
     gross_weight: ['gross weight', 'gross wt', 'gw', 'g w', 'gross', 'gross kg', 'gross weight kg', 'total gross weight'],
     unit_price: ['unit price', 'price', 'price unit', 'unit cost', 'rate', 'price per unit', 'unit value'],
@@ -19,7 +22,7 @@
 
   const FIELD_LABELS = {
     sku: 'Item / SKU', description: 'Description', hs_code: 'HS code', quantity: 'Quantity', unit: 'Unit',
-    cartons: 'Cartons', net_weight: 'Net weight', gross_weight: 'Gross weight', unit_price: 'Unit price',
+    cartons: 'Cartons', carton_no: 'Carton numbers', net_weight: 'Net weight', gross_weight: 'Gross weight', unit_price: 'Unit price',
     amount: 'Amount', origin: 'Origin'
   };
 
@@ -30,10 +33,22 @@
   const MAX_FILE_SIZE = 25 * 1024 * 1024;
   const MAX_PDF_PAGES = 50;
 
+  function asciiText(v) {
+    return String(v == null ? '' : v).replace(/[İıŞşÇçĞğÜüÖö]/g, (c) => ({
+      'İ': 'i', 'ı': 'i', 'Ş': 's', 'ş': 's', 'Ç': 'c', 'ç': 'c',
+      'Ğ': 'g', 'ğ': 'g', 'Ü': 'u', 'ü': 'u', 'Ö': 'o', 'ö': 'o'
+    })[c]).toLowerCase();
+  }
+  // Lower case, no accents, full-width forms made normal: "Stück" -> "stuck", "Código" -> "codigo", "（件）" -> "(件)".
+  function fold(v) {
+    return asciiText(String(v == null ? '' : v).normalize('NFKC')).replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '');
+  }
+  const HAN = /\p{Script=Han}/u;
+
   function normHeader(s) {
-    return String(s == null ? '' : s).toLowerCase()
+    return fold(s)
       .replace(/\(.*?\)/g, ' ')          // drop "(kg)", "(pcs)"
-      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
   }
 
@@ -48,6 +63,17 @@
         else if (n.startsWith(a + ' ') || n.endsWith(' ' + a)) score = 2;
         else if (a.length > 3 && n.includes(a)) score = 1;
         if (score && (!best || score > best.score)) best = { field, score };
+      }
+    }
+    // Other languages: whole words only, because short words hide inside longer ones ("importe" in "importer").
+    // Chinese has no spaces, so there a known word inside the heading counts.
+    let length = 0;
+    for (const [field, aliases] of Object.entries(W.HEADERS)) {
+      for (const a of aliases) {
+        let score = 0;
+        if (n === a) score = 3;
+        else if (HAN.test(a) ? a.length > 1 && n.includes(a) : a.length > 3 && (n.startsWith(a + ' ') || n.endsWith(' ' + a))) score = 2;
+        if (score && (!best || score > best.score || (length && score === best.score && a.length > length))) { best = { field, score }; length = a.length; }
       }
     }
     return best;
@@ -89,7 +115,7 @@
         || !Number.isInteger(merge.c0) || !Number.isInteger(merge.c1) || merge.r1 <= merge.r0) continue;
       const covers = (col) => col != null && col >= merge.c0 && col <= merge.c1;
       if (COMPARE_NUM.some((field) => covers(mapping && mapping[field]))) hasNumericMerge = true;
-      for (const field of ['sku', 'description', 'hs_code', 'origin', 'unit']) {
+      for (const field of ['sku', 'description', 'hs_code', 'origin', 'unit', 'carton_no']) {
         const col = mapping && mapping[field];
         if (!covers(col)) continue;
         const value = filled[merge.r0] && filled[merge.r0][col];
@@ -137,12 +163,6 @@
   function normText(v) {
     return String(v == null ? '' : v).toLowerCase().replace(/\s+/g, ' ').trim();
   }
-  function asciiText(v) {
-    return String(v == null ? '' : v).replace(/[İıŞşÇçĞğÜüÖö]/g, (c) => ({
-      'İ': 'i', 'ı': 'i', 'Ş': 's', 'ş': 's', 'Ç': 'c', 'ç': 'c',
-      'Ğ': 'g', 'ğ': 'g', 'Ü': 'u', 'ü': 'u', 'Ö': 'o', 'ö': 'o'
-    })[c]).toLowerCase();
-  }
   const UNIT_GROUPS = {
     PCS: 'pc pcs piece pieces ad adet ea each unit units nos no nr stk stück u',
     SETS: 'set sets takım',
@@ -159,10 +179,10 @@
   };
   const UNIT_CODES = Object.create(null);
   for (const [code, aliases] of Object.entries(UNIT_GROUPS)) {
-    for (const alias of aliases.split(' ')) UNIT_CODES[asciiText(alias).replace(/²/g, '2')] = code;
+    for (const alias of (aliases + ' ' + (W.UNITS[code] || '')).trim().split(/\s+/)) UNIT_CODES[fold(alias)] = code;
   }
   function canonicalUnit(value) {
-    const token = asciiText(value).trim().replace(/²/g, '2').replace(/\.$/, '');
+    const token = fold(value).trim().replace(/\.$/, '');
     return UNIT_CODES[token] || UNIT_CODES[token.replace(/s$/, '')] || '';
   }
   const COUNTRY_CODES = Object.create(null);
@@ -188,11 +208,11 @@
     AE: ['ae', 'are', 'uae', 'united arab emirates', 'bae', 'birleşik arap emirlikleri']
   };
   function countryToken(value) {
-    return asciiText(value).replace(/[^a-z0-9]+/g, ' ').trim()
-      .replace(/^(?:made\s+in|country\s+of\s+origin)\s+/, '').replace(/\s+/g, '');
+    return fold(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+      .replace(/^(?:made\s+in|country\s+of\s+origin|hergestellt\s+in|hecho\s+en|fabrique\s+en)\s+/, '').replace(/\s+/g, '');
   }
   for (const [code, aliases] of Object.entries(COUNTRY_GROUPS)) {
-    for (const alias of aliases) COUNTRY_CODES[countryToken(alias)] = code;
+    for (const alias of aliases.concat(W.COUNTRIES[code] || [])) COUNTRY_CODES[countryToken(alias)] = code;
   }
   function canonicalOrigin(value) {
     return COUNTRY_CODES[countryToken(value)] || '';
@@ -201,8 +221,17 @@
     return String(v == null ? '' : v).replace(/[^0-9]/g, '');
   }
   function normKey(v) {
-    return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '');
+    return fold(v).replace(/[^\p{L}\p{N}]/gu, '');
   }
+
+  // The same words in other languages. "Summe", "Gesamt EUR" and "合计:" end a table; "Summe" inside a product name does not.
+  const wordRow = (words) => new RegExp('^(?:' + words.join('|') + ')\\s*(?:$|[:(\\d€$£]|[a-z]{3}$)');
+  const SUBTOTAL_INTL = wordRow(W.SUBTOTAL_WORDS), TOTAL_INTL = wordRow(W.TOTAL_WORDS);
+  const isSubtotalRow = (label) => SUBTOTAL_ROW.test(label) || SUBTOTAL_INTL.test(fold(label));
+  const isTotalRow = (label) => TOTAL_ROW.test(label) || TOTAL_INTL.test(fold(label));
+  const isTableSubtotal = (label) => TABLE_SUBTOTAL_ROW.test(label) || SUBTOTAL_INTL.test(fold(label));
+  const isTableTotal = (label) => TABLE_TOTAL_ROW.test(label) || TOTAL_INTL.test(fold(label)) || SUBTOTAL_INTL.test(fold(label));
+  const CHARGE_INTL = new RegExp('^(?:' + W.CHARGES.join('|') + ')(?:$|[\\s\\p{P}])', 'u');
 
   const SUBTOTAL_ROW = /^(?:(?:sub ?total|page total|ara toplam|carried forward|brought forward|nakli yekun)\b|(?:c\/f|b\/f|transfer|devreden)\s*:?\s*$)/i;
   const TOTAL_ROW = /^(grand total|total|totals|sum|toplam|genel toplam)\b/i;
@@ -212,7 +241,8 @@
 
   function isChargeLine(item) {
     const text = item.description && String(item.description).trim() ? item.description : item.sku;
-    return CHARGE_LINE.test(asciiText(text).replace(/\s+/g, ' ').trim());
+    return CHARGE_LINE.test(asciiText(text).replace(/\s+/g, ' ').trim())
+      || CHARGE_INTL.test(fold(text).replace(/[\s']+/g, ' ').trim());
   }
 
   function detectNumberStyle(rows, headerRow, mapping) {
@@ -221,8 +251,8 @@
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const first = String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim();
-      if (SUBTOTAL_ROW.test(first)) continue;
-      if (TOTAL_ROW.test(first)) break;
+      if (isSubtotalRow(first)) continue;
+      if (isTotalRow(first)) break;
       const values = cols.length ? cols.map((c) => row[c]) : row;
       for (const value of values) {
         const s = String(value == null ? '' : value).trim();
@@ -245,9 +275,14 @@
   };
   const TOTAL_FIELDS = ['cartons', 'net_weight', 'gross_weight', 'quantity', 'subtotal', 'total_amount', 'freight', 'insurance'];
 
+  const labelPatterns = new Map(); // built once: long documents ask for the same labels on every row
   function labelMatch(text, label) {
+    if (!labelPatterns.has(label)) labelPatterns.set(label, labelPattern(label));
+    return labelPatterns.get(label).exec(text);
+  }
+  function labelPattern(label) {
     const escaped = label.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s.]*');
-    return new RegExp('(?:^|[^a-z0-9])' + escaped + '(?=$|[^a-z0-9])', 'i').exec(text);
+    return new RegExp('(?:^|[^a-z0-9])' + escaped + '(?=$|[^a-z0-9])', 'i');
   }
 
   function extractAfterLabel(text, match, style) {
@@ -265,8 +300,8 @@
       for (let r = headerRow + 1; r < rows.length; r++) {
         const row = rows[r] || [];
         const first = String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim();
-        if (!TABLE_TOTAL_ROW.test(first)) continue;
-        (TABLE_SUBTOTAL_ROW.test(first) ? tableSubtotalRows : tableFinalRows).push(row);
+        if (!isTableTotal(first)) continue;
+        (isTableSubtotal(first) ? tableSubtotalRows : tableFinalRows).push(row);
       }
     }
     const tableValues = (tableRows) => {
@@ -286,7 +321,7 @@
       const row = rows[r] || [];
       const first = row.find((c) => String(c == null ? '' : c).trim() !== '');
       const firstText = String(first == null ? '' : first).trim();
-      const repeatedSubtotal = tableSubtotalRows.length > 1 && TABLE_SUBTOTAL_ROW.test(firstText);
+      const repeatedSubtotal = tableSubtotalRows.length > 1 && isTableSubtotal(firstText);
       const text = row.map((c) => String(c == null ? '' : c)).join(' ').trim();
       if (!text) continue;
       for (const field of TOTAL_FIELDS) {
@@ -297,6 +332,15 @@
           const match = labelMatch(text, label);
           if (!match) continue;
           const n = extractAfterLabel(text, match, style);
+          if (n != null) { totals[field] = n; break; }
+        }
+        // Other languages, never inside an item row: "Seguro" may also be part of a product name.
+        const isItem = mapping && mapping.quantity != null && r > headerRow && parseNumber(row[mapping.quantity], style) != null;
+        if (totals[field] != null || isItem) continue;
+        const folded = fold(text);
+        for (const label of W.DECLARED[field] || []) {
+          const match = labelMatch(folded, label);
+          const n = match ? extractAfterLabel(folded, match, style) : null;
           if (n != null) { totals[field] = n; break; }
         }
       }
@@ -317,6 +361,8 @@
     transport_reference: ['air waybill', 'awb no', 'awb number', 'awb', 'bill of lading', 'b/l no', 'bl no', 'b/l number', 'bl number']
   };
 
+  for (const [field, labels] of Object.entries(W.REFERENCES)) REFERENCE_LABELS[field].push(...labels);
+
   function extractReferences(rows, headerRow) {
     const refs = {};
     for (const row of rows) {
@@ -328,9 +374,9 @@
           for (const label of labels) {
             const match = labelMatch(cell, label);
             if (!match) continue;
-            let value = cell.slice(match.index + match[0].length).replace(/^[\s:：#-]+/, '').trim();
-            if (!value) value = cells[i + 1] || '';
-            if (value) refs[field] = value.replace(/^[\s:：#-]+/, '').trim();
+            const tidy = (text) => splitLabels(text.replace(/^[\s.:：#-]+/, ''))[0]; // "Invoice No." and "INV-1  Date: ..." too
+            const value = tidy(cell.slice(match.index + match[0].length)) || tidy(cells[i + 1] || '');
+            if (value) refs[field] = value;
             break;
           }
         }
@@ -339,11 +385,186 @@
     return refs;
   }
 
+  // ---------- buyer, delivery term, currency ----------
+  const KNOWN_LABELS = new Set(Object.values(W.DETAILS).flat().concat('seller', 'shipper', 'exporter', 'notify party', 'notify', 'date', 'invoice date', 'invoice no', 'invoice number',
+    'po no', 'po number', 'purchase order', 'order no', 'contract no', 'packing list no', 'l/c no', 'payment terms', 'terms of payment', 'payment', 'due date', 'country of origin', 'port of loading', 'port of discharge', 'final destination', 'mode of transport'));
+  // PDF cells can hold several "label: value" pairs: "LV-2026-0412 Date: 2026-11-18".
+  const LABEL_INSIDE = new RegExp('\\s(?=(?:' + [...KNOWN_LABELS].sort((a, b) => b.length - a.length).join('|') + '|\\p{L}+)\\s*[:：])', 'giu');
+  function splitLabels(cell) {
+    const parts = [];
+    let start = 0;
+    for (const { index } of cell.matchAll(LABEL_INSIDE)) {
+      // Do not cut a label in two ("Invoice No:"): there must be a value, so a colon or a digit, before the cut.
+      const before = cell.slice(start, index);
+      if (!/[:：]\s*\S|\d/.test(before)) continue;
+      parts.push(before.trim());
+      start = index;
+    }
+    return parts.concat(cell.slice(start).trim());
+  }
+  const labelText = (text) => fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // Labels clear enough to be read without a colon ("Sold to Holmvik Trading B.V."), above the table only.
+  const BARE_LABELS = new Set(['sold to', 'bill to', 'ship to', 'consigned to', 'consignee', 'buyer', 'importer', 'messrs', 'incoterms', 'incoterm', 'terms of delivery', 'delivery terms', 'currency',
+    'kaufer', 'empfanger', 'lieferbedingung', 'wahrung', 'comprador', 'consignatario', 'moneda', 'acheteur', 'destinataire', 'devise', 'alici', 'teslim sekli', 'para birimi']);
+
+  // Read "Label: value" pairs: the value sits in the same cell, in the next cell or in the cell below.
+  function labelValue(rows, labels, topRows) {
+    const wanted = new Set(labels);
+    const clean = (c) => String(c == null ? '' : c).normalize('NFKC').trim();
+    const isWanted = (text) => wanted.has(labelText(text)) || (text.includes('/') && text.split('/').some((p) => wanted.has(labelText(p)))); // "Consignee / Importer"
+    const isLabel = (cell) => /[:：]\s*$/.test(cell) || KNOWN_LABELS.has(labelText(cell)) || cell.split('/').some((p) => KNOWN_LABELS.has(labelText(p)));
+    for (let r = 0; r < rows.length; r++) {
+      const cells = (rows[r] || []).flatMap((c, col) => splitLabels(clean(c)).map((text) => ({ text, col })));
+      for (let i = 0; i < cells.length; i++) {
+        const { text, col } = cells[i];
+        const colon = text.search(/[:：]/);
+        if (!text || !isWanted(colon < 0 ? text : text.slice(0, colon))) continue;
+        const rest = colon < 0 ? '' : text.slice(colon + 1).trim();
+        if (rest) return rest;
+        const next = cells.slice(i + 1).find((c) => c.text);
+        if (next && !isLabel(next.text)) return next.text;
+        const below = clean((rows[r + 1] || [])[col]);
+        if (below && !/[:：]/.test(below) && !isLabel(below)) return below;
+      }
+    }
+    for (const row of rows.slice(0, topRows || 0)) for (const cell of row || []) {
+      const text = clean(cell), plain = fold(text);
+      if (plain.length !== text.length) continue;
+      for (const label of labels) {
+        if (!BARE_LABELS.has(label) || !plain.startsWith(label + ' ')) continue;
+        const rest = text.slice(label.length).trim();
+        if (/^[\p{Lu}\p{N}]/u.test(rest) && !/^(?:ref|no|code|id|tax|vat|order|po)\b/i.test(rest)) return splitLabels(rest)[0];
+      }
+    }
+    return '';
+  }
+
+  const TERM_ANY = /(?:^|[^A-Za-z&])(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP|DAT|DAF|DES|DEQ|DDU|CNF|C&F|C\+F)(?![A-Za-z])/;
+  const TERM_SURE = /(?:^|[^A-Za-z&])(EXW|FCA|FOB|CFR|CIF|CPT|DAP|DPU|DDP)(?![A-Za-z])/;
+  function parseTerm(text, strict) {
+    const value = String(text || '').normalize('NFKC');
+    // Outside a labelled field only unmistakable capital codes count ("DES" is also a French word).
+    const match = strict ? TERM_SURE.exec(value) : TERM_ANY.exec(value) || TERM_SURE.exec(value.replace(/^\s*[a-z]{3}\b/i, (code) => code.toUpperCase()));
+    if (!match) return null;
+    const code = match[1].toUpperCase().replace(/^(?:CNF|C&F|C\+F)$/, 'CFR');
+    const place = value.slice(match.index + match[0].length)
+      .replace(/\(?\bincoterms?\b[^)]*\)?/i, ' ').replace(/[()]/g, ' ')
+      .replace(/^[\s,:.\-–]+|[\s,:.\-–]+$/g, '').replace(/\s+/g, ' ');
+    return { code, place, text: (code + ' ' + (strict ? '' : place)).trim() };
+  }
+
+  const CURRENCY_CODE = new RegExp('(?:^|[^A-Za-z])(' + W.CURRENCY_CODES.join('|') + ')(?![A-Za-z])');
+  function currencyIn(value, labelled) {
+    const text = String(value == null ? '' : value).normalize('NFKC');
+    const code = CURRENCY_CODE.exec(labelled ? text.toUpperCase() : text);
+    if (code) return code[1];
+    for (const [pattern, name] of W.CURRENCY_NAMES) if (pattern.test(text)) return name;
+    return /\$/.test(text) ? '$' : /[¥￥]/.test(text) ? '¥' : '';
+  }
+  const SIGN_FAMILY = { $: ['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD', 'MXN'], '¥': ['CNY', 'JPY'] };
+  function sameCurrency(a, b) {
+    return a === b || (SIGN_FAMILY[a] || []).includes(b) || (SIGN_FAMILY[b] || []).includes(a);
+  }
+
+  /** Buyer, consignee, delivery term and currency. A detail that is not written in the document is left out. */
+  function extractDetails(rows, headerRow, mapping) {
+    const details = {};
+    const map = mapping || {};
+    const isItem = (r) => r > headerRow && COMPARE_NUM.some((f) => map[f] != null && parseNumber((rows[r] || [])[map[f]]) != null);
+    const around = rows.filter((row, r) => r !== headerRow && !isItem(r));
+    for (const role of ['buyer', 'consignee']) {
+      const value = labelValue(around, W.DETAILS[role], headerRow);
+      if (/\p{L}/u.test(value)) details[role] = value.split(/\r?\n/)[0].trim();
+    }
+
+    const term = parseTerm(labelValue(around, W.DETAILS.delivery_term, headerRow), false);
+    if (term) details.delivery_term = term;
+    else {
+      const seen = new Map();
+      for (const row of around.concat(headerRow >= 0 ? [rows[headerRow]] : [])) for (const cell of row || []) {
+        const found = parseTerm(cell, true);
+        if (found) seen.set(found.code, found);
+      }
+      if (seen.size === 1) details.delivery_term = [...seen.values()][0]; // two different codes: we cannot tell which one applies
+    }
+
+    const currencies = [];
+    const addCurrency = (value) => { if (value && !currencies.some((c) => sameCurrency(c, value))) currencies.push(value); };
+    addCurrency(currencyIn(labelValue(around, W.DETAILS.currency, headerRow), true));
+    for (const f of ['unit_price', 'amount']) {
+      if (map[f] == null) continue;
+      addCurrency(currencyIn((rows[headerRow] || [])[map[f]]));
+      for (let r = headerRow + 1; r < rows.length; r++) if (isItem(r)) addCurrency(currencyIn((rows[r] || [])[map[f]]));
+    }
+    if (currencies.length) { details.currency = currencies[0]; details.currencies = currencies; }
+    return details;
+  }
+
+  const LEGAL_FORMS = new Set('ltd limited co company inc incorporated corp corporation llc llp plc gmbh mbh ag kg ohg ug bv nv sa sas sarl srl spa sl slu ab as oy aps pty pte sti san tic ticaret sanayi limited sirketi anonim ve and und et y'.split(' '));
+  function partyWords(value) {
+    return fold(value).replace(/\b(?:[a-z]\.){1,}[a-z]?\b\.?/g, (m) => m.replace(/\./g, '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  }
+  // The company name without its address and legal form: "Holmvik Trading B.V., Rotterdam" -> "holmviktrading".
+  function partyCore(value) {
+    const name = String(value).split(/[,;\n|](?!\s*(?:ltd|limited|inc|llc|co|corp)\b)/i)[0];
+    const words = partyWords(name), core = words.filter((w) => !LEGAL_FORMS.has(w));
+    return (core.length ? core : words).join('');
+  }
+  function sameParty(a, b) {
+    if (partyCore(a) === partyCore(b)) return true;
+    // One side may continue with the address without a comma: "Nordhaus Handels GmbH Hamburg".
+    const [short, long] = [partyWords(a), partyWords(b)].sort((x, y) => x.length - y.length);
+    return short.length > 1 && LEGAL_FORMS.has(short[short.length - 1]) && short.every((w, i) => w === long[i]);
+  }
+  function samePlace(a, b) {
+    const words = (v) => fold(v).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !['port', 'of', 'seaport', 'airport', 'limani', 'harbour', 'harbor'].includes(w));
+    const [short, long] = [words(a), words(b)].sort((x, y) => x.length - y.length);
+    return !short.length || short.every((w, i) => w === long[i]);
+  }
+
+  // ---------- carton numbers ----------
+  // "1-5", "C/No. 1–5", "1-3, 7" -> [{ prefix, from, to }]. Returns null when the text cannot be read with certainty.
+  function parseCartonNumbers(value) {
+    const text = fold(value).replace(/[–—~至]/g, '-').replace(/\b(?:to|bis)\b/g, '-')
+      .replace(/\b(?:c\s*\/\s*no?s?|ctns?|cartons?|kartons?|cases?|box(?:es)?|koli|kap|colis|bultos?|cajas?|packages?|pkgs?|nos?|nr)\b\.?/g, ' ').replace(/[#箱号號第:]/g, ' ').trim();
+    if (!text) return null;
+    const ranges = [];
+    for (const part of text.split(/\s*[,;+&]\s*/)) {
+      const match = /^([a-z]{0,3})\s*(\d{1,9})(?:\s*-\s*([a-z]{0,3})\s*(\d{1,9}))?$/.exec(part.trim());
+      if (!match) return null;
+      const from = Number(match[2]), to = match[4] == null ? from : Number(match[4]);
+      if (to < from || (match[3] && match[3] !== match[1])) return null;
+      ranges.push({ prefix: match[1], from, to });
+    }
+    return ranges;
+  }
+  // Notes under the table ("C/No. 1-168") do not count, so only rows with a quantity are looked at.
+  function hasCartonRanges(rows, headerRow, mapping) {
+    for (let r = headerRow + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const first = String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim();
+      if (isSubtotalRow(first)) continue;
+      if (isTotalRow(first)) return false;
+      if (mapping.quantity != null && parseNumber(row[mapping.quantity]) == null) continue;
+      if ((parseCartonNumbers(row[mapping.cartons]) || []).some((range) => range.to > range.from)) return true;
+    }
+    return false;
+  }
+  const rangeText = (r) => r.prefix.toUpperCase() + r.from + (r.to > r.from ? '-' + r.prefix.toUpperCase() + r.to : '');
+
+  // Total cartons of one document. Mixed cartons ("5" on two lines) are counted once.
+  function countCartons(items) {
+    const seen = new Set();
+    for (const it of items) for (const r of it._cartonRanges || [])
+      for (let n = r.from; n <= r.to && seen.size < 1e6; n++) seen.add(r.prefix + n);
+    return seen.size;
+  }
+
   function unitIn(value) {
     const text = String(value == null ? '' : value).trim();
     const direct = canonicalUnit(text);
     if (direct) return direct;
-    const match = /^[+-]?(?:\d+(?:[,.]\d+)*|[,.]\d+)\s*([A-Za-zİıŞşÇçĞğÜüÖö²]+\.?)$/u.exec(text);
+    const match = /^[+-]?(?:\d+(?:[,.]\d+)*|[,.]\d+)\s*([\p{L}²]+\.?)$/u.exec(text);
     return match ? canonicalUnit(match[1]) : '';
   }
 
@@ -351,14 +572,17 @@
   function extractItems(rows, headerRow, mapping, rowRefs, styleOverride) {
     const items = [];
     const style = styleOverride || detectNumberStyle(rows, headerRow, mapping);
+    // Some lists write the numbers ("1-5") in the column where others write the count ("5").
+    const rangesInCount = mapping.carton_no == null && mapping.cartons != null && hasCartonRanges(rows, headerRow, mapping);
+    const cartonCol = rangesInCount ? mapping.cartons : mapping.carton_no;
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const get = (f) => (mapping[f] != null ? row[mapping[f]] : undefined);
       const first = row.find((c) => String(c == null ? '' : c).trim() !== '');
       if (first === undefined) continue;                       // blank line
       const label = String(first).trim();
-      if (SUBTOTAL_ROW.test(label)) continue;
-      if (TOTAL_ROW.test(label)) break;                         // totals block
+      if (isSubtotalRow(label)) continue;
+      if (isTotalRow(label)) break;                         // totals block
       const item = { row: r + 1 };
       for (const f of Object.keys(mapping)) {
         const raw = get(f);
@@ -371,6 +595,16 @@
         net_weight: unitIn(get('net_weight')),
         gross_weight: unitIn(get('gross_weight'))
       };
+      if (cartonCol != null) {
+        const raw = String(row[cartonCol] == null ? '' : row[cartonCol]).trim();
+        item.carton_no = raw;
+        if (raw) item._cartonRanges = parseCartonNumbers(raw);
+        // Without a separate count column the count follows from the numbers.
+        if (rangesInCount || mapping.cartons == null) {
+          item.cartons = item._cartonRanges ? countCartons([item]) : null;
+          item._cartonsCounted = true;
+        }
+      }
       // A line item needs an identifier or a quantity, and at least one number.
       // Notes under a table ("Country of origin: Turkey", "Marks: ...") have no numbers and are skipped.
       const hasId = (item.sku && item.sku !== '') || (item.description && item.description !== '');
@@ -388,8 +622,8 @@
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const first = String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim();
-      if (SUBTOTAL_ROW.test(first)) continue;
-      if (TOTAL_ROW.test(first)) break;
+      if (isSubtotalRow(first)) continue;
+      if (isTotalRow(first)) break;
       const values = cols.length ? cols.map((c) => row[c]) : row;
       if (values.some((v) => /^\s*\d{1,3}(?:\.\d{3})+\s*$/.test(String(v == null ? '' : v)))) return true;
     }
@@ -405,7 +639,8 @@
   const isPdfPageCountAllowed = (count) => Number.isInteger(count) && count > 0 && count <= MAX_PDF_PAGES;
   function summaryState(result) {
     const issues = (result.issues || []).filter((issue) => issue.severity === 'error' || issue.severity === 'warning').length;
-    const notices = (result.notices || []).filter((notice) => notice.code !== 'charge_line').length;
+    // Charge lines and shared cartons are explanations, not checks that could not be done.
+    const notices = (result.notices || []).filter((notice) => !['charge_line', 'carton_shared'].includes(notice.code)).length;
     return {
       state: issues ? 'issues' : notices ? 'incomplete' : 'clean',
       issues, notices, noticeSummary: issues ? 'count' : notices ? 'no_diff' : 'none'
@@ -435,6 +670,107 @@
     return any ? Math.round(s * 1000) / 1000 : null;
   }
 
+  // ---------- product descriptions ----------
+  const UNIT_WORDS = new Set('x mm cm dm m km g gr kg mg l ml cl pc pcs inch in ft v w kw a ah mah hz bar psi gsm oz lb m2 mm2'.split(' '));
+  // With these words the order carries meaning: "USB to HDMI" is not "HDMI to USB".
+  const ORDER_WORDS = new Set('to from with without for into on zu mit ohne fur auf avec sans pour con sin para ile icin'.split(' '));
+  const NEUTRAL_WORDS = new Set(['the', 'and', 'of']);
+  const WORD_FORMS = { grey: 'gray', colour: 'color' };
+
+  // Split a description into words and measures: "Towel, 70 x 140cm" -> ["towel", "70x140cm"].
+  function descriptionParts(value) {
+    const text = fold(value).replace(/⁄/g, '/').replace(/[’'`´](?=s\b)/g, '').replace(/\bt[\s-]?shirts?\b/g, 'tshirt').replace(/(\d),(\d)/g, '$1.$2');
+    const parts = [];
+    let end = -1, last = null;
+    for (const match of text.matchAll(/(?<![\p{L}\p{N}])[+-]\d+(?:\.\d+)?|\d+(?:[./]\d+)?|\p{Script=Han}+|(?:(?!\p{Script=Han})\p{L})+|%/gu)) {
+      let word = match[0];
+      const isNumber = /\d/.test(word), glued = match.index === end && !HAN.test(word);
+      end = match.index + word.length;
+      const isUnit = !isNumber && UNIT_WORDS.has(word);
+      // Keep measures together, so "2 x 3 m" and "3 x 2 m" stay different.
+      if (last && ((last.number && (glued || isUnit || word === '%')) || (isNumber && (glued || (last.number && last.text.endsWith('x')))))) {
+        last.text += word; last.number = true; continue;
+      }
+      if (!isNumber) {
+        if (NEUTRAL_WORDS.has(word)) { last = null; continue; }
+        if (word.length > 3 && /[^sui]s$/.test(word)) word = word.slice(0, -1); // plural
+        word = WORD_FORMS[word] || word;
+      }
+      last = { text: word, number: isNumber };
+      parts.push(last);
+    }
+    return parts;
+  }
+  // Two descriptions with the same key are the same product for certain: same words, only the order or the punctuation differs.
+  function descriptionKey(value) {
+    const words = descriptionParts(value).map((p) => p.text);
+    if (!words.length) return normKey(value);
+    return (words.some((w) => ORDER_WORDS.has(w)) ? words : words.slice().sort()).join(' ');
+  }
+
+  const CONTRASTS = [
+    'black white red blue green yellow gray brown beige pink purple orange navy siyah beyaz kirmizi mavi yesil sari gri kahverengi pembe mor turuncu lacivert',
+    'men women boy girl kid baby male female erkek kadin cocuk bebek', 'xs s m l xl xxl xxxl small medium large', 'left right sol sag'
+  ].map((list) => new Set(list.split(' ')));
+
+  function similarWords(a, b) {
+    if (a === b) return 1;
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    if (short.length >= 3 && long.startsWith(short)) return 0.8;                    // "assort" / "assorted"
+    if (short.length < 5 || long.length - short.length > 1) return 0;
+    let i = 0, j = 0;                                                               // one letter typed wrong or left out
+    while (i < short.length && short[i] === long[i]) i++;
+    while (j < short.length - i && short[short.length - 1 - j] === long[long.length - 1 - j]) j++;
+    return short.length - i - j <= 1 ? 0.9 : 0;
+  }
+
+  // 0..1. Used only to decide whether to ask the user, never to match on its own.
+  function descriptionSimilarity(a, b) {
+    const split = (parts) => parts.flatMap((p) => (HAN.test(p.text) ? [...p.text].map((text) => ({ text })) : [p]));
+    const x = split(a), y = split(b);
+    if (!x.length || !y.length) return 0;
+    const numbers = (parts) => parts.filter((p) => p.number).map((p) => p.text);
+    const nx = numbers(x), ny = numbers(y);
+    if (nx.length && ny.length && !nx.every((n) => ny.includes(n)) && !ny.every((n) => nx.includes(n))) return 0; // different sizes
+    for (const group of CONTRASTS) {
+      const cx = x.filter((p) => group.has(p.text)), cy = y.filter((p) => group.has(p.text));
+      if (cx.length && cy.length && !cx.some((p) => cy.some((q) => q.text === p.text))) return 0; // white / blue
+    }
+    const left = y.map((p) => p.text);
+    let total = 0;
+    for (const p of x) {
+      let best = 0, at = -1;
+      left.forEach((w, i) => { const s = similarWords(p.text, w); if (s > best) { best = s; at = i; } });
+      if (at >= 0) { total += best; left.splice(at, 1); }
+    }
+    return 2 * total / (x.length + y.length);
+  }
+
+  const ID_ARROW = ' => ';
+  const sameItemId = (invoiceKey, packingKey) => invoiceKey + ID_ARROW + packingKey;
+
+  // Lines left without a partner: which ones look like the same product? Each line is suggested at most once.
+  function suggestPairs(ga, gb, answers) {
+    const list = (groups, other) => [...groups].filter(([k]) => !other.has(k))
+      .map(([key, lines]) => ({ key, lines, parts: descriptionParts(lines[0].description), qty: sum(lines, 'quantity') }))
+      .filter((g) => !g.lines.every(isChargeLine));
+    const left = list(ga, gb), right = list(gb, ga), scored = [];
+    if (left.length * right.length > 250000) return [];
+    for (const a of left) for (const b of right) {
+      if (answers[sameItemId(a.key, b.key)] === false) continue;
+      const score = descriptionSimilarity(a.parts, b.parts);
+      const sameQty = a.qty != null && a.qty === b.qty;
+      if (score >= (sameQty ? 0.4 : 0.55)) scored.push({ a: a.key, b: b.key, score: score + (sameQty ? 0.1 : 0) });
+    }
+    scored.sort((x, y) => y.score - x.score);
+    const used = new Set(), out = [];
+    for (const s of scored) {
+      if (used.has('a' + s.a) || used.has('b' + s.b)) continue;
+      used.add('a' + s.a); used.add('b' + s.b); out.push(s);
+    }
+    return out;
+  }
+
   // Choose how to pair lines: by SKU, else by description, else by line order.
   function chooseKey(a, b) {
     const lineNumberSkus = (items) => {
@@ -451,19 +787,24 @@
 
   function keyOf(it, key, idx) {
     if (key === 'order') return '#' + idx;
-    return normKey(it[key]);
+    return key === 'description' ? descriptionKey(it.description) : normKey(it[key]);
   }
 
   /**
    * Compare an invoice and a packing list.
-   * @returns {{key, pairs, issues, totals}}
+   * opts.sameItems: the user's answers to "is this the same product?", as { [sameItemId]: true | false }.
+   * Every issue has "at": the places it is about, as { doc, line | total | detail | missing, field }.
+   * "line" is the index of the item in the list that was passed in.
+   * @returns {{key, pairs, issues, notices, totals, declaredTotals, explanation}}
    */
   function compare(invoice, packing, opts) {
     const tolPct = (opts && opts.weightTolerancePct != null) ? opts.weightTolerancePct : 0.5;
     const key = chooseKey(invoice, packing);
     const issues = [];
     const notices = [];
-    const add = (severity, code, params, ref) => issues.push({ severity, type: code, code, params, message: MESSAGES.en(code, params), ref: ref || null });
+    const add = (severity, code, params, ref, at) => issues.push({ severity, type: code, code, params, message: MESSAGES.en(code, params), ref: ref || null, at: at || [] });
+    const position = { invoice: new Map(invoice.map((it, i) => [it, i])), packing: new Map(packing.map((it, i) => [it, i])) };
+    const spots = (doc, lines, ...fields) => lines.flatMap((line) => fields.map((field) => ({ doc, line: position[doc].get(line), field })));
     const note = (code, params) => notices.push({ severity: 'info', type: code, code, params, message: MESSAGES.en(code, params), ref: null });
     const freeOfCharge = /(?:^|[^a-z0-9])(?:foc|f\.o\.c\.|free of charge|no commercial value|ncv|bedelsiz|ücretsiz|sample|numune)(?:$|[^a-z0-9])/i;
     for (const [doc, lines] of [['invoice', invoice], ['packing', packing]]) {
@@ -474,7 +815,7 @@
           const value = line[field];
           if (typeof value !== 'number' || !Number.isFinite(value) || value > 0) continue;
           if ((field === 'unit_price' || field === 'amount') && freeOfCharge.test(freeText)) continue;
-          add('warning', 'nonpositive_value', { doc, row: line.row, field, value });
+          add('warning', 'nonpositive_value', { doc, row: line.row, field, value }, null, spots(doc, [line], field));
         }
       }
     }
@@ -492,29 +833,44 @@
       return m;
     };
     const ga = group(invoice), gb = group(packing);
-    const keys = [...new Set([...ga.keys(), ...gb.keys()])];
+    const answers = (opts && opts.sameItems) || {};
+    const suggested = new Map(), answered = [];
+    if (key === 'description') {
+      for (const [id, same] of Object.entries(answers)) {
+        const [ka, kb] = id.split(ID_ARROW), la = ga.get(ka), lb = gb.get(kb);
+        if (!la || !lb || gb.has(ka) || ga.has(kb)) continue;
+        answered.push({ id, same, a: String(la[0].description), b: String(lb[0].description) });
+        if (same) { gb.set(ka, lb); gb.delete(kb); }
+      }
+      for (const s of suggestPairs(ga, gb, answers)) suggested.set(s.a, s.b);
+    }
+    const suggestedPacking = new Set(suggested.values());
+    const keys = [...new Set([...ga.keys(), ...gb.keys()])].filter((k) => !suggestedPacking.has(k));
     const pairs = [];
 
     for (const k of keys) {
-      const la = ga.get(k) || [], lb = gb.get(k) || [];
-      const merge = (lines) => {
+      const la = ga.get(k) || [], lb = gb.get(suggested.has(k) ? suggested.get(k) : k) || [];
+      const merge = (doc, lines) => {
         if (!lines.length) return null;
         const out = Object.assign({}, lines[0]);
         for (const f of ADDITIVE_NUM) out[f] = lines.some((l) => l[f] != null) ? sum(lines, f) : null;
         out._units = Object.assign({}, lines[0]._units || {});
         out.rows = lines.map((l) => l.row);
+        out.lines = lines.map((l) => position[doc].get(l));
         return out;
       };
-      const a = merge(la), b = merge(lb);
+      const a = merge('invoice', la), b = merge('packing', lb);
       const any = a || b;
       let label = any[key === 'order' ? 'description' : key] || any.sku || any.description || k;
       if (key === 'sku' && any.description) label += ' · ' + any.description;
       const pair = { key: k, label: String(label), invoice: a, packing: b, diffs: {} };
       pairs.push(pair);
+      const both = (field) => spots('invoice', la, field).concat(spots('packing', lb, field));
+      const ownField = key === 'sku' ? 'sku' : 'description';
 
       for (const [doc, lines] of [['invoice', la], ['packing', lb]]) {
         const prices = new Set(lines.map((line) => line.unit_price).filter((price) => price != null));
-        if (prices.size > 1) add('warning', 'mixed_unit_price', { label: String(label), doc }, k);
+        if (prices.size > 1) add('warning', 'mixed_unit_price', { label: String(label), doc }, k, spots(doc, lines, 'unit_price'));
         const hsCodes = new Map();
         const origins = new Map();
         for (const line of lines) {
@@ -528,20 +884,26 @@
         }
         const hsValues = [...hsCodes.values()];
         if (hsValues.some((value, i) => hsValues.slice(i + 1).some((other) => !hsSame(value, other))))
-          add('error', 'mixed_hs_code', { label: String(label), doc, values: hsValues }, k);
+          add('error', 'mixed_hs_code', { label: String(label), doc, values: hsValues }, k, spots(doc, lines, 'hs_code'));
         const originValues = [...origins.values()];
         if (originValues.length > 1)
-          add('warning', 'mixed_origin', { label: String(label), doc, values: originValues }, k);
+          add('warning', 'mixed_origin', { label: String(label), doc, values: originValues }, k, spots(doc, lines, 'origin'));
       }
 
-      if (!a) { add('error', 'missing_on_invoice', { label: String(label), rows: b.rows }, k); continue; }
+      if (suggested.has(k)) {
+        // Not sure enough to compare, and not sure enough to call it missing. Ask.
+        pair.suggested = sameItemId(k, suggested.get(k));
+        add('warning', 'possible_match', { a: String(a.description), b: String(b.description), aRows: a.rows, bRows: b.rows }, pair.suggested, both('description'));
+        continue;
+      }
+      if (!a) { add('error', 'missing_on_invoice', { label: String(label), rows: b.rows }, k, spots('packing', lb, ownField).concat({ doc: 'invoice', missing: k })); continue; }
       if (!b) {
         const chargeLines = la.filter(isChargeLine);
         const goodsLines = la.filter((line) => !isChargeLine(line));
         for (const line of chargeLines)
           note('charge_line', { label: String(line.description || line.sku || label) });
         if (goodsLines.length)
-          add('error', 'missing_on_packing', { label: String(label), rows: goodsLines.map((line) => line.row) }, k);
+          add('error', 'missing_on_packing', { label: String(label), rows: goodsLines.map((line) => line.row) }, k, spots('invoice', goodsLines, ownField).concat({ doc: 'packing', missing: k }));
         continue;
       }
 
@@ -550,14 +912,14 @@
         const ua = a._units && a._units[f], ub = b._units && b._units[f];
         if (ua && ub && ua !== ub && ['quantity', 'net_weight', 'gross_weight'].includes(f)) {
           pair.diffs[f] = true;
-          add('warning', 'units_differ', { label: String(label), aUnit: ua, bUnit: ub }, k);
+          add('warning', 'units_differ', { label: String(label), aUnit: ua, bUnit: ub }, k, both(f));
           continue;
         }
         const isWeight = f === 'net_weight' || f === 'gross_weight';
         const same = isWeight ? closeEnough(a[f], b[f], tolPct) : closeEnough(a[f], b[f], 0);
         if (!same) {
           pair.diffs[f] = true;
-          add(f === 'quantity' || f === 'cartons' ? 'error' : 'warning', 'num_mismatch', { label: String(label), field: f, a: a[f], b: b[f] }, k);
+          add(f === 'quantity' || f === 'cartons' ? 'error' : 'warning', 'num_mismatch', { label: String(label), field: f, a: a[f], b: b[f] }, k, both(f));
         }
       }
       for (const f of COMPARE_TEXT) {
@@ -572,10 +934,10 @@
         const same = f === 'hs_code' ? hsSame(va, vb)
           : f === 'unit' && unitA && unitB ? unitA === unitB
             : f === 'origin' && originA && originB ? originA === originB
-              : normText(va) === normText(vb);
+              : normText(va) === normText(vb) || (f === 'description' && descriptionKey(va) === descriptionKey(vb));
         if (!same) {
           pair.diffs[f] = true;
-          add(f === 'hs_code' ? 'error' : 'warning', 'text_mismatch', { label: String(label), field: f, a: va, b: vb }, k);
+          add(f === 'hs_code' ? 'error' : 'warning', 'text_mismatch', { label: String(label), field: f, a: va, b: vb }, k, both(f));
         }
       }
     }
@@ -585,15 +947,17 @@
       if (it.quantity != null && it.unit_price != null && it.amount != null) {
         const expect = Math.round(it.quantity * it.unit_price * 100) / 100;
         if (Math.abs(expect - it.amount) > 0.011 + Math.abs(expect) * 0.0001)
-          add('warning', 'math', { row: it.row, qty: it.quantity, price: it.unit_price, expect, amount: it.amount });
+          add('warning', 'math', { row: it.row, qty: it.quantity, price: it.unit_price, expect, amount: it.amount }, null, spots('invoice', [it], 'amount'));
       }
-      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'invoice', it.row, add);
+      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'invoice', it.row, add, spots('invoice', [it], 'hs_code'));
     });
     packing.forEach((it) => {
       if (it.net_weight != null && it.gross_weight != null && it.net_weight > it.gross_weight)
-        add('error', 'net_gt_gross', { row: it.row, net: it.net_weight, gross: it.gross_weight });
-      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'packing', it.row, add);
+        add('error', 'net_gt_gross', { row: it.row, net: it.net_weight, gross: it.gross_weight }, null, spots('packing', [it], 'net_weight', 'gross_weight'));
+      if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'packing', it.row, add, spots('packing', [it], 'hs_code'));
     });
+    checkCartonNumbers('invoice', invoice, add, note, spots);
+    checkCartonNumbers('packing', packing, add, note, spots);
 
     const totals = {};
     const declared = (opts && opts.declaredTotals) || {};
@@ -601,7 +965,8 @@
     for (const f of ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount']) {
       const invoiceLines = f === 'amount' ? invoice : invoice.filter((line) => !isChargeLine(line));
       const packingLines = f === 'amount' ? packing : packing.filter((line) => !isChargeLine(line));
-      lineTotals[f] = { invoice: sum(invoiceLines, f), packing: sum(packingLines, f) };
+      const total = (lines) => (f === 'cartons' && lines.some((l) => l._cartonsCounted && l._cartonRanges) ? countCartons(lines) : sum(lines, f));
+      lineTotals[f] = { invoice: total(invoiceLines), packing: total(packingLines) };
       const declaredField = f === 'amount' ? 'amount' : f;
       totals[f] = {
         invoice: lineTotals[f].invoice != null ? lineTotals[f].invoice : declared.invoice && declared.invoice[declaredField] != null ? declared.invoice[declaredField] : null,
@@ -616,12 +981,12 @@
       if (invDeclared != null && (packDeclared != null || packLine != null) && (invLine == null || packLine == null)) {
         const compareValue = packDeclared != null ? packDeclared : packLine;
         const same = f.endsWith('weight') ? closeEnough(invDeclared, compareValue, tolPct) : closeEnough(invDeclared, compareValue, 0);
-        if (!same) add('error', 'declared_total_mismatch', { field: f, a: invDeclared, b: compareValue });
+        if (!same) add('error', 'declared_total_mismatch', { field: f, a: invDeclared, b: compareValue }, null, [{ doc: 'invoice', total: f }, { doc: 'packing', total: f }]);
       }
       for (const [doc, declaredValue, lineValue] of [['invoice', invDeclared, invLine], ['packing', packDeclared, packLine]]) {
         if (declaredValue == null || lineValue == null) continue;
         const same = f.endsWith('weight') ? closeEnough(declaredValue, lineValue, tolPct) : closeEnough(declaredValue, lineValue, 0);
-        if (!same) add('warning', 'declared_vs_lines', { doc, field: f, declared: declaredValue, lines: lineValue });
+        if (!same) add('warning', 'declared_vs_lines', { doc, field: f, declared: declaredValue, lines: lineValue }, null, [{ doc, total: f }]);
       }
       if (['cartons', 'net_weight', 'gross_weight'].includes(f) && ((invDeclared == null && invLine == null) || (packDeclared == null && packLine == null))) {
         const invoiceMissing = invDeclared == null && invLine == null;
@@ -635,7 +1000,12 @@
     const refsB = (opts && opts.references && opts.references.packing) || {};
     for (const field of ['invoice_number', 'purchase_order', 'transport_reference']) {
       const a = refsA[field], b = refsB[field];
-      if (a && b && normKey(a) !== normKey(b)) add('error', 'reference_mismatch', { field, a, b });
+      if (a && b && normKey(a) !== normKey(b)) add('error', 'reference_mismatch', { field, a, b }, null, [{ doc: 'invoice', detail: field }, { doc: 'packing', detail: field }]);
+    }
+    if (opts && opts.details) {
+      if (!refsA.invoice_number || !refsB.invoice_number)
+        note('detail_not_found', { field: 'invoice_number', doc: !refsA.invoice_number && !refsB.invoice_number ? 'either' : !refsA.invoice_number ? 'invoice' : 'packing' });
+      checkDetails(opts.details, add, note);
     }
 
     for (const doc of (opts && opts.ambiguousNumberDocs) || [])
@@ -646,16 +1016,134 @@
       ['packing', declared.packing || {}, lineTotals.amount.packing]
     ]) {
       if (docTotals.subtotal != null && lineAmount != null && !closeEnough(docTotals.subtotal, lineAmount, 0))
-        add('warning', 'amount_arithmetic', { doc, check: 'lines', a: lineAmount, b: docTotals.subtotal });
+        add('warning', 'amount_arithmetic', { doc, check: 'lines', a: lineAmount, b: docTotals.subtotal }, null, [{ doc, total: 'amount' }]);
       if (docTotals.total_amount != null && docTotals.subtotal != null) {
         const expected = docTotals.subtotal + (docTotals.freight || 0) + (docTotals.insurance || 0);
-        if (!closeEnough(expected, docTotals.total_amount, 0)) add('warning', 'amount_arithmetic', { doc, check: 'invoice', a: expected, b: docTotals.total_amount });
+        if (!closeEnough(expected, docTotals.total_amount, 0)) add('warning', 'amount_arithmetic', { doc, check: 'invoice', a: expected, b: docTotals.total_amount }, null, [{ doc, total: 'amount' }]);
       }
     }
 
     const order = { error: 0, warning: 1, info: 2 };
-    issues.sort((x, y) => order[x.severity] - order[y.severity]);
-    return { key, pairs, issues, notices, totals, declaredTotals: declared };
+    // Questions first: the answer changes what the rest of the list says.
+    const rank = (issue) => (issue.code === 'possible_match' ? -1 : order[issue.severity]);
+    issues.sort((x, y) => rank(x) - rank(y));
+    return { key, pairs, issues, notices, totals, declaredTotals: declared, answered, explanation: explainDifference(pairs, 'quantity') };
+  }
+
+  // Which items make up the difference between the two total quantities?
+  // Returns null when the totals agree or cannot be compared (different units, or a document without quantities).
+  function explainDifference(pairs, field) {
+    const goods = pairs.filter((p) => ![p.invoice, p.packing].some((side) => side && isChargeLine(side)));
+    const has = (side) => goods.some((p) => p[side] && p[side][field] != null);
+    if (!has('invoice') || !has('packing')) return null;
+    const units = new Set(goods.flatMap((p) => [p.invoice, p.packing]).map((s) => s && s._units && s._units[field]).filter(Boolean));
+    if (units.size > 1) return null;
+    const round = (n) => Math.round(n * 1000) / 1000;
+    const parts = [];
+    let invoice = 0, packing = 0;
+    for (const p of goods) {
+      const a = (p.invoice && p.invoice[field]) || 0, b = (p.packing && p.packing[field]) || 0;
+      invoice += a; packing += b;
+      if (Math.abs(a - b) < 1e-9) continue;
+      const item = p.invoice || p.packing;
+      parts.push({ label: String(item.sku && normKey(item.sku) === p.key ? item.sku : item.description || p.label), diff: round(a - b), missing: !p.invoice ? 'invoice' : !p.packing ? 'packing' : null });
+    }
+    const diff = round(invoice - packing);
+    if (!diff) return null;
+    parts.sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff));
+    return { field, invoice: round(invoice), packing: round(packing), diff, parts };
+  }
+
+  function checkCartonNumbers(doc, items, add, note, spots) {
+    const entries = [], unreadable = [];
+    for (const item of items) {
+      if (!item.carton_no) continue;
+      if (!item._cartonRanges) { unreadable.push(item); continue; }
+      for (const range of item._cartonRanges) entries.push({ item, ...range });
+    }
+    // Excel turns "1-5" into a date, stored as a number around 46000. Do not read that as carton 46027.
+    const small = entries.some((e) => e.to < 10000);
+    for (const e of entries.slice()) if (small && e.from === e.to && e.from >= 36526 && e.from < 73051) { entries.splice(entries.indexOf(e), 1); unreadable.push(e.item); }
+    if (unreadable.length) note('carton_unreadable', { doc, rows: unreadable.map((it) => it.row), value: String(unreadable[0].carton_no) });
+    if (!entries.some((e) => e.to > e.from) && entries.length < 2) return;
+
+    const name = (item) => String(item.sku || item.description || rowEN(item.row));
+    const gaps = [], shared = new Map();
+    entries.sort((x, y) => (x.prefix < y.prefix ? -1 : x.prefix > y.prefix ? 1 : x.from - y.from || x.to - y.to));
+    let last = null, covered = 0;
+    for (const e of entries) {
+      if (!last || last.prefix !== e.prefix) { last = e; covered += e.to - e.from + 1; continue; }
+      if (e.from === last.from && e.to === last.to) { // the whole range twice: several products in the same cartons
+        const id = rangeText(e);
+        if (!shared.has(id)) shared.set(id, [name(last.item)]);
+        shared.get(id).push(name(e.item));
+        continue;
+      }
+      if (e.from <= last.to) {
+        add('warning', 'carton_overlap', {
+          doc, a: name(last.item), b: name(e.item), aRange: rangeText(last), bRange: rangeText(e),
+          cartons: rangeText({ prefix: e.prefix, from: e.from, to: Math.min(e.to, last.to) }), rows: [last.item.row, e.item.row]
+        }, null, spots(doc, [last.item, e.item], 'carton_no'));
+      } else if (e.from > last.to + 1) gaps.push({ from: last, to: e, missing: { prefix: e.prefix, from: last.to + 1, to: e.from - 1 } });
+      covered += Math.max(0, e.to - Math.max(e.from - 1, last.to));
+      if (e.to > last.to) last = e;
+    }
+    for (const [cartons, items2] of shared) note('carton_shared', { doc, cartons, items: items2 });
+    const missing = gaps.reduce((n, g) => n + g.missing.to - g.missing.from + 1, 0);
+    if (gaps.length > 5 && missing > covered) note('carton_not_sequential', { doc });
+    else if (!unreadable.length) for (const g of gaps) {
+      add('warning', 'carton_gap', { doc, cartons: rangeText(g.missing), before: rangeText(g.from), after: rangeText(g.to), rows: [g.from.item.row, g.to.item.row] },
+        null, spots(doc, [g.from.item, g.to.item], 'carton_no'));
+    } else if (gaps.length) note('carton_not_sequential', { doc });
+  }
+
+  function checkDetails(details, add, note) {
+    const a = details.invoice || {}, b = details.packing || {};
+    const at = (field, other) => [{ doc: 'invoice', detail: field }, { doc: 'packing', detail: other || field }];
+    const missing = (field, x, y) => note('detail_not_found', { field, doc: !x && !y ? 'either' : !x ? 'invoice' : 'packing' });
+
+    const roles = ['buyer', 'consignee'].filter((role) => a[role] && b[role])
+      .filter((role, i, all) => !i || a[role] !== a[all[0]] || b[role] !== b[all[0]]); // one "Consignee / Importer" box is one check
+    for (const role of roles) if (!sameParty(a[role], b[role])) add('warning', 'detail_mismatch', { field: role, a: a[role], b: b[role] }, null, at(role));
+    if (!roles.length) {
+      const x = a.buyer || a.consignee, y = b.buyer || b.consignee;
+      if (!x || !y) missing('buyer', x, y);
+      // The buyer and the consignee can be two different companies, so this is not an error.
+      else if (!sameParty(x, y)) note('party_roles_differ', { a: x, b: y, aRole: a.buyer ? 'buyer' : 'consignee', bRole: b.buyer ? 'buyer' : 'consignee' });
+    }
+
+    const s = a.delivery_term, t = b.delivery_term;
+    if (!s || !t) missing('delivery_term', s, t);
+    else if (s.code !== t.code) add('error', 'detail_mismatch', { field: 'delivery_term', a: s.text, b: t.text }, null, at('delivery_term'));
+    else if (!samePlace(s.place, t.place)) add('warning', 'detail_mismatch', { field: 'delivery_term', a: s.text, b: t.text }, null, at('delivery_term'));
+
+    for (const [doc, d] of [['invoice', a], ['packing', b]])
+      if (d.currencies && d.currencies.length > 1) add('warning', 'mixed_currency', { doc, values: d.currencies }, null, [{ doc, detail: 'currency' }]);
+    if (!a.currency || !b.currency) missing('currency', a.currency, b.currency);
+    else if (!sameCurrency(a.currency, b.currency)) add('error', 'detail_mismatch', { field: 'currency', a: a.currency, b: b.currency }, null, at('currency'));
+  }
+
+  /** Everything the comparison needs from one document. "mapping" and "headerRow" come from detectTable or from the user. */
+  function readDocument(rows, table, options) {
+    const o = options || {};
+    const filled = fillMerged(rows, rows.merges, table.mapping);
+    return {
+      items: extractItems(filled, table.headerRow, table.mapping, o.refs, o.numberStyle),
+      declared: extractDeclaredTotals(rows, table.headerRow, table.mapping, o.numberStyle),
+      references: extractReferences(rows, table.headerRow),
+      details: extractDetails(rows, table.headerRow, table.mapping),
+      ambiguous: !o.numberStyle && hasAmbiguousNumbers(rows, table.headerRow, table.mapping),
+      mergedNumbers: filled.hasNumericMerge
+    };
+  }
+  function compareDocuments(invoice, packing, opts) {
+    const sides = [['invoice', invoice], ['packing', packing]];
+    const pick = (field) => ({ invoice: invoice[field], packing: packing[field] });
+    return compare(invoice.items, packing.items, Object.assign({
+      declaredTotals: pick('declared'), references: pick('references'), details: pick('details'),
+      ambiguousNumberDocs: sides.filter(([, d]) => d.ambiguous).map(([doc]) => doc),
+      mergedNumericDocs: sides.filter(([, d]) => d.mergedNumbers).map(([doc]) => doc)
+    }, opts));
   }
 
   function hsSame(a, b) {
@@ -667,15 +1155,18 @@
     return x.slice(0, n) === y.slice(0, n);
   }
 
-  function checkHs(v, doc, row, add) {
+  function checkHs(v, doc, row, add, at) {
     const d = normHs(v);
-    if (d.length < 6) add('warning', 'hs_short', { doc, row, value: String(v) });
-    else if (d.length > 10 && d.length !== 12) add('warning', 'hs_length', { doc, row, value: String(v), digits: d.length });
+    if (d.length < 6) add('warning', 'hs_short', { doc, row, value: String(v) }, null, at);
+    else if (d.length > 10 && d.length !== 12) add('warning', 'hs_length', { doc, row, value: String(v), digits: d.length }, null, at);
   }
 
+  const formatters = new Map(); // one per language: making a new one for every number is slow
   function fmt(n, locale) {
     if (n == null) return '—';
-    return Number(n).toLocaleString(locale || 'en-US', { maximumFractionDigits: 3 });
+    const key = locale || 'en-US';
+    if (!formatters.has(key)) formatters.set(key, new Intl.NumberFormat(key, { maximumFractionDigits: 3 }));
+    return formatters.get(key).format(Number(n));
   }
 
   // Where an item sits: "row 12" for spreadsheets, "page 2, line 7" for PDFs.
@@ -683,6 +1174,9 @@
   function rowsRef(rs, w) { return rs.some((r) => r && typeof r === 'object') ? rs.map((r) => rowRef(r, w)).join('; ') : `${w.row} ${rs.join(', ')}`; }
   const WORDS_EN = { row: 'row', page: 'page', line: 'line' };
   const rowEN = (r) => rowRef(r, WORDS_EN), rowsEN = (rs) => rowsRef(rs, WORDS_EN);
+
+  const DETAIL_LABELS = { buyer: 'Buyer', consignee: 'Consignee', delivery_term: 'Delivery term', currency: 'Currency', invoice_number: 'Invoice number' };
+  const docEN = (doc) => (doc === 'invoice' ? 'invoice' : 'packing list');
 
   // Issue texts. Other languages live in src/i18n.js and use the same codes and params.
   const EN = {
@@ -710,7 +1204,17 @@
     reference_mismatch: (p) => `${p.field === 'invoice_number' ? 'Invoice number' : p.field === 'purchase_order' ? 'Purchase order' : 'AWB / B/L number'} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     amount_arithmetic: (p, f) => p.check === 'lines'
       ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} line amounts total ${f(p.a)}, but the subtotal says ${f(p.b)}.`
-      : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} subtotal, freight and insurance total ${f(p.a)}, but the document total says ${f(p.b)}.`
+      : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} subtotal, freight and insurance total ${f(p.a)}, but the document total says ${f(p.b)}.`,
+    possible_match: (p) => `"${p.a}" on the invoice (${rowsEN(p.aRows)}) and "${p.b}" on the packing list (${rowsEN(p.bRows)}) may be the same product.`,
+    carton_overlap: (p) => `Carton ${p.cartons} is listed twice on the ${docEN(p.doc)}: for "${p.a}" (${p.aRange}) and for "${p.b}" (${p.bRange}).`,
+    carton_gap: (p) => `Carton ${p.cartons} is not listed on the ${docEN(p.doc)}: the numbers go from ${p.before} to ${p.after}.`,
+    carton_shared: (p) => `Carton ${p.cartons} holds several items on the ${docEN(p.doc)} (${p.items.join(', ')}); read as mixed cartons.`,
+    carton_unreadable: (p) => `Carton numbers on the ${docEN(p.doc)} (${rowsEN(p.rows)}) could not be read ("${p.value}"), so skipped numbers were not checked.`,
+    carton_not_sequential: (p) => `Carton numbers on the ${docEN(p.doc)} do not run in order, so skipped numbers were not checked.`,
+    detail_mismatch: (p) => `${DETAIL_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
+    detail_not_found: (p) => `${DETAIL_LABELS[p.field]}: not found ${p.doc === 'either' ? 'in either document' : 'on the ' + docEN(p.doc)}, not checked.`,
+    party_roles_differ: (p) => `The invoice names the ${p.aRole} "${p.a}" and the packing list names the ${p.bRole} "${p.b}". These can be two companies, so they were not compared.`,
+    mixed_currency: (p) => `The ${docEN(p.doc)} uses more than one currency: ${p.values.join(', ')}.`
   };
   const MESSAGES = { en: (code, params) => EN[code](params, (n) => fmt(n, 'en-US')) };
 
@@ -748,8 +1252,20 @@
     return packing ? packing.index : (visible[1] || visible[0]).index;
   }
 
+  // CSV files saved by Excel are often not UTF-8. Bytes that are not valid UTF-8 are read as Chinese (GB18030)
+  // when that gives known Chinese headings, otherwise as Western/Turkish text.
+  function decodeText(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { /* another encoding */ }
+    const chinese = new TextDecoder('gb18030').decode(bytes);
+    return /数量|數量|品名|单价|金额|净重|毛重|货号|箱号|装箱单|发票/.test(chinese) ? chinese : new TextDecoder('windows-1254').decode(bytes);
+  }
+
   root.TradeDocCore = {
-    FIELDS, FIELD_LABELS, MESSAGES_EN: EN, MAX_FILE_SIZE, MAX_PDF_PAGES,
+    VERSION, FIELDS, FIELD_LABELS, DETAIL_LABELS, fold, descriptionKey, sameItemId, parseCartonNumbers, sameParty,
+    extractDetails, readDocument, compareDocuments, decodeText, isChargeLine, MESSAGES_EN: EN, MAX_FILE_SIZE, MAX_PDF_PAGES,
     detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle, fillMerged,
     hasAmbiguousNumbers, clearDocument, isFileSizeAllowed, isPdfPageCountAllowed, summaryState,
     rowRef, rowsRef, compare, parseNumber, parseCSV, pickDefaultSheet, fmt

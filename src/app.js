@@ -1,51 +1,99 @@
-// TradeDoc Diff — browser UI.
+// TradeDoc Diff — browser UI. Four steps: drop, see, decide, send.
+// Comparison is in core.js, texts in i18n.js, the e-mail in letter.js. This file only draws and listens.
 (function () {
   'use strict';
   const C = globalThis.TradeDocCore;
   const I = globalThis.TradeDocI18n;
+  const M = globalThis.TradeDocLetter;
   const $ = (id) => document.getElementById(id);
-  const docs = { invoice: null, packing: null }; // { name, rows, headerRow, mapping, headers }
-  const skippedRows = { invoice: 0, packing: 0 };
+  const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
+  const SIDES = ['invoice', 'packing'];
+
+  const docs = { invoice: null, packing: null }; // { name, file, rows, refs, headerRow, mapping, headers, sheet... }
+  let readings = null;          // { invoice, packing } from C.readDocument, the lines drawn on the paper
   let lastResult = null;
-  let errorState = null; // { key, args } so the message can be redrawn in another language
+  let sameItems = {};           // answers to "is this the same product?"
+  const decisions = new Map();  // M.issueId(issue) -> 'invoice' | 'packing' | 'fix' | 'skip'
+  let current = 0;
+  let screen = 'start';
+  let errorState = null;        // { key, args } so the message can be redrawn in another language
   let lang = I.pick();
+  let mailLang = 'en', mailWritten = null;
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---------- language ----------
   const L = () => I.LANGS[lang];
   const T = () => L().ui;
-  const fieldLabel = (f) => (L().fields || C.FIELD_LABELS)[f];
+  const labels = () => L().fields || C.FIELD_LABELS;
+  const fieldLabel = (f) => labels()[f];
   const num = (n) => C.fmt(n, L().locale);
+  const moneyFormats = {};
+  const money = (n) => (n == null ? '—' : (moneyFormats[L().locale] ||= new Intl.NumberFormat(L().locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 })).format(Number(n)));
   function message(issue) {
     const m = L().messages;
-    if (!m || !m[issue.code]) return issue.message;
-    return m[issue.code](issue.params, num, L().fields || C.FIELD_LABELS);
+    return m && m[issue.code] ? m[issue.code](issue.params, num, labels()) : issue.message;
   }
 
   function applyLanguage() {
     document.documentElement.lang = lang;
     document.title = T().title;
-    document.querySelectorAll('[data-i18n]').forEach((el) => {
-      const v = T()[el.dataset.i18n];
-      if (typeof v === 'string') el.textContent = v;
-    });
-    document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
-    for (const which of ['invoice', 'packing']) {
-      const note = $('hidden-' + which);
-      note.textContent = skippedRows[which] ? T().hidden_rows(skippedRows[which]) : '';
-    }
+    $$('[data-i18n]').forEach((el) => { const v = T()[el.dataset.i18n]; if (typeof v === 'string') el.textContent = v; });
+    $$('[data-i18n-label]').forEach((el) => el.setAttribute('aria-label', T()[el.dataset.i18nLabel]));
+    $$('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+    $('version').textContent = 'v' + C.VERSION;
+    drawCards();
     renderSheetControls();
     refreshSameSheetWarning();
-    renderMapping(true);
+    renderMapping();
     if (errorState) drawError();
-    if (lastResult) render(lastResult);
+    if (lastResult) { render(); if (screen === 'mail') drawMail(); }
   }
-  document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('click', () => {
+  $$('[data-lang]').forEach((b) => b.addEventListener('click', () => {
     lang = b.dataset.lang;
     try { localStorage.setItem('tradedoc-lang', lang); } catch (e) { /* storage may be blocked */ }
     applyLanguage();
   }));
+
+  // ---------- screens ----------
+  function show(id, back) {
+    if (id !== 'start' && !lastResult) id = 'start';
+    const changed = id !== screen;
+    screen = id;
+    for (const s of ['start', 'result', 'mail']) $(s).hidden = s !== id;
+    $('again').hidden = !docs.invoice && !docs.packing;
+    $('back-to-result').hidden = !lastResult;
+    if (id === 'result') select(current, false);
+    if (id === 'mail') drawMail();
+    if (!changed) return;
+    if (!back) try { history.pushState({ screen: id }, ''); } catch (e) { /* some browsers refuse this for local files */ }
+    scrollTo(0, 0);
+    if (id === 'result') {
+      $('papers').classList.remove('play'); void $('papers').offsetWidth; $('papers').classList.add('play');
+      $('verdict-title').focus({ preventScroll: true });
+    } else if (id === 'mail') $('mail-title').focus({ preventScroll: true });
+  }
+  addEventListener('popstate', (e) => show((e.state && e.state.screen) || 'start', true));
+  $('home').addEventListener('click', () => show('start'));
+  $('to-result').addEventListener('click', () => show('result'));
+  $('to-mail').addEventListener('click', () => show('mail'));
+  $('from-mail').addEventListener('click', () => show('result'));
+  $('again').addEventListener('click', () => {
+    SIDES.forEach(resetDoc);
+    forgetDecisions();
+    clearResults();
+    hideError();
+    renderMapping();
+    toggleSettings(false);
+    show('start');
+    $('drop-invoice').focus();
+  });
+  function toggleSettings(open) {
+    $('settings').hidden = !open;
+    $('open-settings').setAttribute('aria-expanded', String(open));
+  }
+  $('open-settings').addEventListener('click', () => toggleSettings($('settings').hidden));
+  $('close-settings').addEventListener('click', () => { toggleSettings(false); $('open-settings').focus(); });
 
   // ---------- loading files ----------
   async function readFile(file, sheet) {
@@ -53,7 +101,7 @@
     if (name.endsWith('.xlsx')) return globalThis.TradeDocXlsx.readXlsx(await file.arrayBuffer(), sheet);
     if (name.endsWith('.xls')) return readXls(await file.arrayBuffer(), sheet);
     if (name.endsWith('.pdf')) return readPdf(await file.arrayBuffer());
-    return C.parseCSV(await file.text());
+    return C.parseCSV(C.decodeText(await file.arrayBuffer()));
   }
 
   // Old Excel 97-2003 (.xls) files are read with SheetJS, bundled in vendor/ and loaded only when needed.
@@ -140,19 +188,26 @@
     return globalThis.TradeDocPdf.pagesToRows(pages);
   }
 
+  function forgetDecisions() { sameItems = {}; decisions.clear(); current = 0; mailWritten = null; }
+
   function resetDoc(which) {
     C.clearDocument(docs, which);
-    const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
-    drop.classList.remove('loaded');
-    drop.querySelector('.drop-file').textContent = '';
-    skippedRows[which] = 0;
-    const hiddenNote = $('hidden-' + which);
-    hiddenNote.textContent = '';
-    hiddenNote.hidden = true;
     $('sheet-control-' + which).hidden = true;
     $('sheet-' + which).innerHTML = '';
-    $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
+    drawCards();
     refreshSameSheetWarning();
+  }
+
+  // The two sheets of paper on the first screen.
+  function drawCards() {
+    const t = T();
+    for (const which of SIDES) {
+      const doc = docs[which];
+      $('drop-' + which).classList.toggle('loaded', !!doc);
+      $('do-' + which).textContent = doc ? '✓ ' + doc.name : t['drop_' + which];
+      $('kind-' + which).textContent = !doc ? t.drop_kind
+        : [doc.lines == null ? '' : t.file_read(doc.lines), doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', t.drop_other].filter(Boolean).join(' · ');
+    }
   }
 
   function sameFile(a, b) {
@@ -160,20 +215,18 @@
   }
 
   function renderSheetControls() {
-    for (const which of ['invoice', 'packing']) {
-      const doc = docs[which], control = $('sheet-control-' + which), select = $('sheet-' + which);
+    for (const which of SIDES) {
+      const doc = docs[which], control = $('sheet-control-' + which);
       if (!doc || !doc.sheetNames || !doc.sheetVisibility) { control.hidden = true; continue; }
-      const visible = doc.sheetNames.map((name, index) => ({ name, index }))
-        .filter((sheet) => doc.sheetVisibility[sheet.index]);
+      const visible = doc.sheetNames.map((name, index) => ({ name, index })).filter((sheet) => doc.sheetVisibility[sheet.index]);
       control.hidden = visible.length < 2;
-      select.innerHTML = visible.map((sheet) =>
+      $('sheet-' + which).innerHTML = visible.map((sheet) =>
         `<option value="${sheet.index}"${sheet.index === doc.sheetIndex ? ' selected' : ''}>${esc(sheet.name)}</option>`).join('');
     }
   }
 
   function refreshSameSheetWarning() {
-    const invoice = docs.invoice, packing = docs.packing;
-    const warning = $('same-sheet-warning');
+    const { invoice, packing } = docs, warning = $('same-sheet-warning');
     warning.hidden = !(invoice && packing && invoice.sheetNames && packing.sheetNames
       && sameFile(invoice.file, packing.file) && invoice.sheetIndex === packing.sheetIndex);
     warning.textContent = T().same_sheet_warning;
@@ -181,12 +234,7 @@
 
   function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false) {
     resetDoc(which);
-    skippedRows[which] = hiddenRows;
-    const hiddenNote = $('hidden-' + which);
-    if (hiddenRows > 0) {
-      hiddenNote.textContent = T().hidden_rows(hiddenRows);
-      hiddenNote.hidden = false;
-    }
+    forgetDecisions(); // decisions belong to the documents they were made for
     const t = C.detectTable(rows);
     if (t.headerRow < 0) { clearResults(); renderMapping(); showError('err_no_table', [name]); return; }
     docs[which] = {
@@ -194,14 +242,16 @@
       sheetVisibility: rows.sheetVisibility, sheetIndex: rows.sheetIndex, manualSheet,
       headerRow: t.headerRow, mapping: t.mapping, headers: t.headers
     };
+    docs[which].lines = C.readDocument(rows, docs[which], { refs }).items.length;
+    drawCards();
     renderSheetControls();
     refreshSameSheetWarning();
-    $('pdf-note').hidden = !(Object.values(docs).some((d) => d && d.refs));
-    const drop = $(which === 'invoice' ? 'drop-invoice' : 'drop-packing');
-    drop.classList.add('loaded');
-    drop.querySelector('.drop-file').textContent = '✓ ' + name;
     hideError();
+    renderMapping();
     run();
+    if (lastResult) $('notes').open = !lastResult.issues.length;
+    $('again').hidden = false;
+    if (lastResult) show('result');
   }
 
   async function handleFile(which, file, requestedSheet, manualSheet = false) {
@@ -239,35 +289,34 @@
     }
   }
 
-  document.querySelectorAll('.drop').forEach((el) => {
-    const which = el.dataset.doc;
-    const input = el.querySelector('input');
+  for (const which of SIDES) {
+    const card = $('drop-' + which), input = $('file-' + which), sheet = $('sheet-' + which);
+    card.addEventListener('click', () => input.click());
     input.addEventListener('change', async () => {
       const file = input.files[0];
       if (file) await handleFile(which, file);
       input.value = '';
     });
-    el.addEventListener('click', (e) => { if (e.target !== input) input.click(); });
-    el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
-    });
-    el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('over'); });
-    el.addEventListener('dragleave', () => el.classList.remove('over'));
-    el.addEventListener('drop', (e) => {
-      e.preventDefault(); el.classList.remove('over');
+    card.addEventListener('dragover', (e) => { e.preventDefault(); card.classList.add('over'); });
+    card.addEventListener('dragleave', () => card.classList.remove('over'));
+    card.addEventListener('drop', (e) => {
+      e.preventDefault(); card.classList.remove('over');
       const f = e.dataTransfer.files[0];
       if (f) handleFile(which, f);
     });
-  });
-  for (const which of ['invoice', 'packing']) {
-    $('sheet-' + which).addEventListener('change', (event) => {
+    sheet.addEventListener('change', async () => {
       const doc = docs[which];
-      if (doc) handleFile(which, doc.file, Number(event.target.value), true);
+      if (!doc) return;
+      await handleFile(which, doc.file, Number(sheet.value), true);
+      sheet.focus();
     });
   }
+  // A file dropped beside a card must not replace the page.
+  for (const type of ['dragover', 'drop']) addEventListener(type, (e) => e.preventDefault());
 
   $('load-sample').addEventListener('click', () => {
     const s = globalThis.TradeDocSamples;
+    clearResults(); C.clearDocument(docs, 'packing');
     setDoc('invoice', s.invoice.name, C.parseCSV(s.invoice.text));
     setDoc('packing', s.packing.name, C.parseCSV(s.packing.text));
   });
@@ -298,125 +347,356 @@
   $('load-sample-pdf').addEventListener('click', async () => {
     try {
       const samples = await loadSamplePdfs();
-      await Promise.all([
-        handleFile('invoice', samplePdfFile(samples.invoice)),
-        handleFile('packing', samplePdfFile(samples.packing))
-      ]);
+      await Promise.all(SIDES.map((which) => handleFile(which, samplePdfFile(samples[which]))));
     } catch (e) {
       showError('err_sample_pdf_load');
     }
   });
-  $('tolerance').addEventListener('input', run);
-  $('number-style').addEventListener('change', run);
 
-  function showError(key, args) { errorState = { key, args }; drawError(); }
-  function drawError() { const e = $('error'); e.textContent = T()[errorState.key](...errorState.args); e.hidden = false; }
+  function showError(key, args) { errorState = { key, args: args || [] }; drawError(); }
+  function drawError() {
+    const text = T()[errorState.key];
+    $('error').textContent = typeof text === 'function' ? text(...errorState.args) : text;
+    $('error').hidden = false;
+  }
   function hideError() { errorState = null; $('error').hidden = true; }
   // Never leave an older result on screen next to an error about the current files.
-  function clearResults() { lastResult = null; $('results').hidden = true; }
+  function clearResults() { lastResult = null; readings = null; $('back-to-result').hidden = true; if (screen !== 'start') show('start', true); }
 
-  // ---------- column mapping editor ----------
-  function renderMapping(keepOpenState) {
-    for (const which of ['invoice', 'packing']) {
-      const d = docs[which], box = $('map-' + which);
-      if (!d) { box.innerHTML = `<p class="note">${esc(T().no_file)}</p>`; continue; }
-      box.innerHTML = Object.keys(C.FIELDS).map((f) => {
-        const opts = [`<option value="">${esc(T().not_in_doc)}</option>`]
+  // ---------- settings ----------
+  function renderMapping() {
+    for (const which of SIDES) {
+      const d = docs[which];
+      $('map-' + which).innerHTML = !d ? `<p class="hint">${esc(T().no_file)}</p>` : Object.keys(C.FIELDS).map((f) => {
+        const options = [`<option value="">${esc(T().not_in_doc)}</option>`]
           .concat(d.headers.map((h, i) => `<option value="${i}"${d.mapping[f] === i ? ' selected' : ''}>${esc(h || T().column + ' ' + (i + 1))}</option>`));
-        return `<div class="map-row"><span>${esc(fieldLabel(f))}</span><select data-doc="${which}" data-field="${f}">${opts.join('')}</select></div>`;
+        return `<label class="field"><span>${esc(fieldLabel(f))}</span><select data-doc="${which}" data-field="${f}">${options.join('')}</select></label>`;
       }).join('');
     }
-    document.querySelectorAll('.mapping select').forEach((s) => s.addEventListener('change', () => {
+    $$('#settings [data-field]').forEach((s) => s.addEventListener('change', () => {
       const d = docs[s.dataset.doc];
       if (s.value === '') delete d.mapping[s.dataset.field];
       else d.mapping[s.dataset.field] = Number(s.value);
-      run(true);
+      rerun();
     }));
-    if (keepOpenState !== true || docs.invoice || docs.packing) $('mapping').hidden = !(docs.invoice || docs.packing);
   }
+  $('tolerance').addEventListener('input', () => rerun());
+  $('number-style').addEventListener('change', () => rerun());
 
-  // ---------- run + render ----------
-  function run(keepMapping) {
-    if (keepMapping !== true) renderMapping();
+  // ---------- compare ----------
+  function run() {
     if (!docs.invoice || !docs.packing) return;
-    const selectedStyle = $('number-style').value;
-    const styleOverride = selectedStyle === 'auto' ? null : selectedStyle;
-    const invoiceRows = C.fillMerged(docs.invoice.rows, docs.invoice.rows.merges, docs.invoice.mapping);
-    const packingRows = C.fillMerged(docs.packing.rows, docs.packing.rows.merges, docs.packing.mapping);
-    const inv = C.extractItems(invoiceRows, docs.invoice.headerRow, docs.invoice.mapping, docs.invoice.refs, styleOverride);
-    const pl = C.extractItems(packingRows, docs.packing.headerRow, docs.packing.mapping, docs.packing.refs, styleOverride);
-    const empty = [[inv, docs.invoice], [pl, docs.packing]].filter(([items]) => !items.length).map(([, d]) => `"${d.name}"`);
+    const style = $('number-style').value;
+    const read = (d) => C.readDocument(d.rows, d, { refs: d.refs, numberStyle: style === 'auto' ? null : style });
+    const next = { invoice: read(docs.invoice), packing: read(docs.packing) };
+    const empty = SIDES.filter((which) => !next[which].items.length).map((which) => `"${docs[which].name}"`);
     if (empty.length) { clearResults(); showError('err_empty', [empty.join(' ' + T().and + ' ')]); return; }
     hideError();
-    const tol = parseFloat($('tolerance').value);
-    const ambiguousNumberDocs = selectedStyle === 'auto'
-      ? [['invoice', docs.invoice], ['packing', docs.packing]]
-        .filter(([, d]) => C.hasAmbiguousNumbers(d.rows, d.headerRow, d.mapping))
-        .map(([doc]) => doc)
-      : [];
-    lastResult = C.compare(inv, pl, {
-      weightTolerancePct: isFinite(tol) ? tol : 0.5,
-      ambiguousNumberDocs,
-      mergedNumericDocs: [
-        invoiceRows.hasNumericMerge && 'invoice',
-        packingRows.hasNumericMerge && 'packing'
-      ].filter(Boolean),
-      declaredTotals: {
-        invoice: C.extractDeclaredTotals(docs.invoice.rows, docs.invoice.headerRow, docs.invoice.mapping, styleOverride),
-        packing: C.extractDeclaredTotals(docs.packing.rows, docs.packing.headerRow, docs.packing.mapping, styleOverride)
-      },
-      references: {
-        invoice: C.extractReferences(docs.invoice.rows, docs.invoice.headerRow),
-        packing: C.extractReferences(docs.packing.rows, docs.packing.headerRow)
-      }
-    });
-    render(lastResult);
+    const tolerance = parseFloat($('tolerance').value);
+    readings = next;
+    lastResult = C.compareDocuments(next.invoice, next.packing, { weightTolerancePct: isFinite(tolerance) ? tolerance : 0.5, sameItems });
+    render();
+  }
+  // Settings and answers change the list. Stay on the same difference when it is still there.
+  function rerun() {
+    const issue = lastResult && lastResult.issues[current], id = issue && M.issueId(issue), had = !!lastResult;
+    run();
+    if (!lastResult) return;
+    current = Math.max(0, lastResult.issues.findIndex((i) => M.issueId(i) === id));
+    if (screen === 'mail') drawMail();
+    else if (screen === 'result') select(current, false);
+    else if (!had) show('result');
+    $('back-to-result').hidden = false;
   }
 
-  function render(r) {
-    const t = T();
-    $('results').hidden = false;
+  // ---------- names and places ----------
+  const spotKey = (at) => `${at.doc}:${at.missing != null ? 'gap' + at.missing : at.line != null ? 'line' + at.line : at.total ? 'total' : 'detail' + at.detail}`;
+  const cellKey = (at) => `${spotKey(at)}:${at.field || at.total || ''}`;
+  function itemName(item) { return String(item.sku || item.description || C.rowRef(item.row, { row: '#', page: '', line: '' })); }
+  // The item an issue is about, by its number when there is one.
+  function issueName(issue) {
+    const at = issue.at.find((a) => a.line != null);
+    if (!at) return '';
+    const item = readings[at.doc].items[at.line];
+    return lastResult.key === 'sku' ? itemName(item) : String(item.description || itemName(item));
+  }
+  function shortText(issue) {
+    return (L().short || I.LANGS.en.short)[issue.code](issue.params, num, labels(), issueName(issue));
+  }
+  const choiceOf = (issue) => decisions.get(M.issueId(issue)) || null;
+
+  // ---------- 2. result ----------
+  function render() {
+    const t = T(), r = lastResult, state = C.summaryState(r);
+    current = Math.min(current, Math.max(0, r.issues.length - 1));
+    drawVerdict();
+    $('verdict-why').textContent = r.explanation ? t.explain(r.explanation, num).replace(/(\w)-(?=\w)/g, '$1\u2011') /* keep item numbers on one line */ : state.state === 'clean' ? t.clean_hint : '';
+    const errors = r.issues.filter((i) => i.severity === 'error').length, warnings = r.issues.length - errors;
+    $('verdict-count').textContent = [errors ? t.errors(errors) : '', warnings ? t.warnings(warnings) : '', t.compared(r.pairs.length), state.notices ? t.notes(state.notices) : ''].filter(Boolean).join(' · ');
+    $('to-mail').hidden = !r.issues.length;
+    $('keys').hidden = r.issues.length < 2;
+
+    const notes = r.notices || [];
+    $('notes').hidden = !notes.length;
+    $('notes-title').textContent = state.notices ? t.notes(state.notices) : t.notes_only;
+    $('notes-list').innerHTML = notes.concat(r.key === 'order' ? [{ note: t.match_note(t.match_by.order) }] : []).map((n) => `<li>${esc(n.note || message(n))}</li>`).join('');
+
+    $('answers').hidden = !r.answered.length;
+    $('answer-list').innerHTML = r.answered.map((a, i) => `<li>“${esc(a.a)}” / “${esc(a.b)}”: <b>${esc(a.same ? t.answer_same : t.answer_different)}</b><br><button type="button" data-undo="${i}">${esc(t.undo)}</button></li>`).join('');
+    $$('[data-undo]').forEach((b) => b.addEventListener('click', () => {
+      delete sameItems[r.answered[b.dataset.undo].id];
+      rerun();
+    }));
+
+    SIDES.forEach(drawPaper);
+    drawTables();
+    if (screen === 'result') select(current, false); else drawList();
+  }
+
+  function drawVerdict() {
+    const t = T(), r = lastResult, open = r.issues.filter((i) => !choiceOf(i)).length;
     const state = C.summaryState(r);
-    const errs = r.issues.filter((i) => i.severity === 'error').length;
-    const warns = r.issues.filter((i) => i.severity === 'warning').length;
-    $('summary').innerHTML = state.state === 'clean'
-      ? `<span class="pill ok">${esc(t.no_diff)}</span>`
-      : `${errs ? `<span class="pill err">${esc(t.errors(errs))}</span>` : ''}${warns ? `<span class="pill warn">${esc(t.warnings(warns))}</span>` : ''}${state.notices ? `<span class="pill">${esc(state.noticeSummary === 'no_diff' ? t.no_diff_notices(state.notices) : t.notices_count(state.notices))}</span>` : ''}<span class="pill">${esc(t.compared(r.pairs.length))}</span>${state.notices ? `<span class="note summary-note">${esc(t.notices_hint)}</span>` : ''}`;
+    $('verdict-title').textContent = state.state === 'clean' ? t.no_diff
+      : state.state === 'incomplete' ? t.no_diff_partial
+        : open ? t.not_ready(open) : t.all_decided;
+    $('decided').textContent = open === r.issues.length ? '' : `(${r.issues.length - open}/${r.issues.length})`;
+  }
 
-    const displayedIssues = r.issues.concat(r.notices || []);
-    $('issues').innerHTML = displayedIssues.length
-      ? displayedIssues.map((i) => `<li class="${i.severity}"><span class="sev">${esc(t['sev_' + i.severity])}</span>${esc(message(i))}</li>`).join('')
-      : `<li>${esc(t.nothing)}</li>`;
+  function drawList() {
+    const t = T();
+    $('list').innerHTML = lastResult.issues.map((issue, i) => {
+      const [title, values] = shortText(issue), on = i === current, choice = choiceOf(issue), kind = M.kind(issue);
+      const question = { two: t.which_right, one: t.what_to_do, match: t.same_product, reading: t.what_to_do }[kind];
+      return `<li class="${on ? 'on' : ''}${choice ? ' done' : ''}"><button type="button" class="pick" data-n="${i}"${on ? ' aria-current="true"' : ''}><span class="no">${i + 1}</span><strong>${esc(title)}</strong><span class="vals">${issue.severity === 'warning' ? '' : `<span class="sr-only">${esc(t.sev_error)}: </span>`}${esc(values)}</span></button>`
+        + (on ? `<div class="choose"><p id="question">${esc(question)}</p><div role="group" aria-labelledby="question">${M.choices(issue).map((c) =>
+          `<button type="button" data-choice="${c}"${['same', 'different', 'settings'].includes(c) ? '' : ` aria-pressed="${choice === c}"`}>${esc(t.choice[c])}</button>`).join('')}</div>${issue.at.length ? `<button type="button" class="show-mark">${esc(t.show_mark)}</button>` : ''}</div>` : '') + '</li>';
+    }).join('');
+  }
+  $('list').addEventListener('click', (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    if (button.dataset.n) { select(Number(button.dataset.n), true); return; }
+    if (button.classList.contains('show-mark')) {
+      const mark = document.querySelector('.mk.cur') || document.querySelector('.on-row');
+      if (mark) mark.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      return;
+    }
+    decide(button.dataset.choice);
+  });
+  function decide(choice) {
+    const issue = lastResult.issues[current];
+    if (choice === 'settings') { toggleSettings(true); $('settings').scrollIntoView({ block: 'nearest' }); $('number-style').focus(); return; }
+    if (choice === 'same' || choice === 'different') {
+      sameItems[issue.ref] = choice === 'same';
+      const next = current;
+      rerun();
+      select(Math.min(next, lastResult.issues.length - 1), true);
+      return;
+    }
+    const id = M.issueId(issue);
+    if (decisions.get(id) === choice) decisions.delete(id); else decisions.set(id, choice);
+    drawList();
+    drawVerdict();
+    const pressed = $('list').querySelector(`[data-choice="${choice}"]`);
+    if (pressed) pressed.focus();
+  }
 
-    const tf = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'];
-    const tol = parseFloat($('tolerance').value) || 0;
-    $('totals').innerHTML = `<caption class="sr-only">${esc(t.totals)}</caption><tr><th scope="col"></th><th scope="col">${esc(t.invoice)}</th><th scope="col">${esc(t.packing)}</th></tr>` + tf
-      .filter((f) => r.totals[f].invoice != null || r.totals[f].packing != null)
-      .map((f) => {
+  // Draw one document from the lines that were read, so PDF, Excel and CSV look the same.
+  function drawPaper(which) {
+    const t = T(), r = lastResult, doc = docs[which], reading = readings[which], other = which === 'invoice' ? 'packing' : 'invoice';
+    const numbersAt = new Map(), marked = new Set();
+    r.issues.forEach((issue, i) => issue.at.forEach((at) => {
+      if (at.doc !== which) return;
+      const key = spotKey(at);
+      if (!numbersAt.has(key)) numbersAt.set(key, []);
+      if (!numbersAt.get(key).includes(i)) numbersAt.get(key).push(i);
+      marked.add(cellKey(at));
+    }));
+    const mark = (at, html) => (marked.has(cellKey(at)) ? `<span class="mk" data-cell="${esc(cellKey(at))}">${html}</span>` : html);
+    const rowAttrs = (key) => ` data-row="${esc(key)}"${numbersAt.has(key) ? ` data-i="${numbersAt.get(key)[0]}"` : ''}`;
+
+    // The heading: what the document says about itself. A detail only the other side has is shown as absent.
+    const declared = reading.declared, mapping = doc.mapping;
+    const details = Object.assign({}, reading.references, { buyer: reading.details.buyer, consignee: reading.details.consignee, currency: (reading.details.currencies || []).join(', '), delivery_term: reading.details.delivery_term && reading.details.delivery_term.text });
+    const theirs = Object.assign({}, readings[other].references, readings[other].details);
+    const names = (L().details || I.LANGS.en.details);
+    const meta = ['invoice_number', 'purchase_order', 'transport_reference', 'buyer', 'consignee', 'delivery_term', 'currency'].map((f) => {
+      if (f === 'consignee' && details.consignee && details.consignee === details.buyer) return '';
+      if (!details[f]) return ['invoice_number', 'delivery_term', 'currency'].includes(f) && theirs[f] ? `<dt>${esc(names[f])}</dt><dd class="absent">${esc(t.not_written)}</dd>` : '';
+      const at = { doc: which, detail: f };
+      return `<dt>${esc(names[f])}</dt><dd><span${rowAttrs(spotKey(at))}>${mark(at, esc(details[f]))}</span></dd>`;
+    });
+    // Totals written outside the table ("Total packages: 30").
+    const cols = Object.keys(mapping).filter((f) => mapping[f] != null).sort((a, b) => mapping[a] - mapping[b]);
+    const numeric = (f) => ['quantity', 'cartons', 'net_weight', 'gross_weight', 'unit_price', 'amount'].includes(f);
+    const show = (f, v) => (f === 'unit_price' || f === 'amount' ? money(v) : num(v));
+    for (const f of ['cartons', 'quantity', 'net_weight', 'gross_weight', 'amount'])
+      if (declared[f] != null && !cols.includes(f)) {
+        const at = { doc: which, total: f };
+        meta.push(`<dt>${esc(fieldLabel(f))}</dt><dd><span data-row="${esc(spotKey(at) + ':' + f)}"${numbersAt.has(spotKey(at)) && marked.has(cellKey(at)) ? ` data-i="${r.issues.findIndex((i) => i.at.some((a) => cellKey(a) === cellKey(at)))}"` : ''}>${mark(at, show(f, declared[f]))}</span></dd>`);
+      }
+
+    const cell = (item, line, f) => {
+      const v = item[f], at = { doc: which, line, field: f };
+      // A count column that holds carton numbers shows the numbers.
+      const asNumbers = f === 'cartons' && item.carton_no != null && mapping.carton_no == null;
+      const place = asNumbers ? { doc: which, line, field: 'carton_no' } : at;
+      const text = asNumbers ? esc(item.carton_no) : v == null || v === '' ? '' : typeof v === 'number' ? show(f, v) : esc(v);
+      return `<td class="${numeric(f) ? 'n' : f === 'sku' || f === 'carton_no' ? 'c' : ''}">${mark(place, text || (marked.has(cellKey(place)) ? '—' : ''))}</td>`;
+    };
+    const pairOf = new Map();
+    r.pairs.forEach((p) => { if (p[which]) p[which].lines.forEach((n) => pairOf.set(n, p)); });
+
+    // An item the other document has and this one lacks gets an empty line, after the item it follows over there.
+    const gaps = new Map(), theirItems = readings[other].items, pairByKey = new Map(), theirPair = new Map();
+    r.pairs.forEach((p) => { pairByKey.set(p.key, p); if (p[other]) p[other].lines.forEach((n) => theirPair.set(n, p)); });
+    r.issues.forEach((issue) => issue.at.forEach((at) => {
+      if (at.doc !== which || at.missing == null) return;
+      const pair = pairByKey.get(at.missing);
+      let after = -1;
+      for (let n = pair[other].lines[0] - 1; n >= 0 && after < 0; n--) {
+        const before = theirPair.get(n);
+        if (before && before[which]) after = Math.max(...before[which].lines);
+      }
+      if (!gaps.has(after)) gaps.set(after, []);
+      const item = theirItems[pair[other].lines[0]];
+      gaps.get(after).push(`<tr class="gap"${rowAttrs(spotKey(at))}><td colspan="${cols.length + 1}">${esc(t.gap(r.key === 'sku' ? itemName(item) : item.description || itemName(item)))}</td></tr>`);
+    }));
+    const gapRows = (n) => (gaps.get(n) || []).join('');
+
+    const rows = reading.items.map((item, line) => {
+      const key = spotKey({ doc: which, line }), found = numbersAt.get(key), pair = pairOf.get(line);
+      const compared = pair && pair.invoice && pair.packing && !pair.suggested;
+      const tick = found ? `<td class="tick x"><span class="sr-only">${esc(t.line_marks(''))}</span>${found.map((i) => i + 1).join(', ')}</td>`
+        : compared ? `<td class="tick">✓<span class="sr-only">${esc(t.line_ok)}</span></td>` : `<td class="tick none" title="${esc(t.line_unchecked)}">–<span class="sr-only">${esc(t.line_unchecked)}</span></td>`;
+      return `<tr${rowAttrs(key)}>${tick}${cols.map((f) => cell(item, line, f)).join('')}</tr>${gapRows(line)}`;
+    }).join('');
+
+    // The totals the document declares; without them, the sum of its lines, marked as ours.
+    const totalsAre = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'].filter((f) => cols.includes(f));
+    const written = totalsAre.some((f) => declared[f] != null);
+    const firstNumber = Math.max(1, cols.findIndex(numeric));
+    const foot = !totalsAre.length ? '' : `<tr class="${written ? '' : 'sum'}"${rowAttrs(which + ':total')}><td></td><td colspan="${firstNumber}">${esc(written ? t.doc_total : t.doc_sum)}</td>${cols.slice(firstNumber).map((f) => {
+      const v = !totalsAre.includes(f) ? null : written ? declared[f] : r.totals[f][which];
+      return `<td class="n">${v == null ? '' : mark({ doc: which, total: f }, show(f, v))}</td>`;
+    }).join('')}</tr>`;
+
+    const notes = [doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', doc.refs ? t.pdf_note : ''].filter(Boolean);
+    const paper = $('paper-' + which);
+    paper.setAttribute('aria-label', t[which]);
+    paper.innerHTML = `<h2>${esc(t[which])}</h2><p class="file">${esc(doc.name)}</p>${notes.map((n) => `<p class="file">${esc(n)}</p>`).join('')}
+      <dl class="meta">${meta.join('')}</dl>
+      <div class="scroll"><table><thead><tr><th><span class="sr-only">${esc(t.issues)}</span></th>${cols.map((f) => `<th scope="col" class="${numeric(f) ? 'n' : ''}">${esc(doc.headers[mapping[f]] || fieldLabel(f))}</th>`).join('')}</tr></thead>
+      <tbody>${gapRows(-1)}${rows}</tbody><tfoot>${foot}</tfoot></table></div>`;
+    $$('tbody tr', paper).forEach((row, i) => row.style.setProperty('--r', Math.min(i, 12)));
+  }
+  for (const which of SIDES) $('paper-' + which).addEventListener('click', (e) => {
+    const mark = e.target.closest('.mk'), row = e.target.closest('[data-i]');
+    if (mark) select(lastResult.issues.findIndex((i) => i.at.some((a) => cellKey(a) === mark.dataset.cell)), false);
+    else if (row) select(Number(row.dataset.i), false);
+  });
+
+  function select(i, focus) {
+    const issues = lastResult.issues;
+    $$('.on-row, .mk.cur').forEach((e) => e.classList.remove('on-row', 'cur'));
+    if (!issues.length) { drawList(); connect(); return; }
+    current = (i + issues.length) % issues.length;
+    drawList();
+    const cells = new Map($$('.mk').map((e) => [e.dataset.cell, e])), rows = new Map($$('[data-row]').map((e) => [e.dataset.row, e]));
+    for (const at of issues[current].at) {
+      const row = rows.get(spotKey(at) + ':' + at.total) || rows.get(spotKey(at)), cell = cells.get(cellKey(at));
+      if (row) row.classList.add('on-row');
+      if (!cell) continue;
+      cell.classList.add('cur');
+      const table = cell.closest('.scroll'); // a mark in the heading lines needs no sideways scrolling
+      if (!table) continue;
+      const p = table.getBoundingClientRect(), c = cell.getBoundingClientRect(); // narrow screens: bring the cell into view
+      table.scrollLeft += c.left + c.width / 2 - p.left - p.width / 2;
+    }
+    const pick = $('list').querySelector('[aria-current]');
+    if (focus) pick.focus();
+    else { // scroll the list, never the page
+      const side = $('list').closest('.side'), box = side.getBoundingClientRect(), row = pick.closest('li').getBoundingClientRect();
+      if (row.bottom > box.bottom) side.scrollTop += row.bottom - box.bottom; else if (row.top < box.top) side.scrollTop -= box.top - row.top;
+    }
+    connect();
+  }
+
+  // The red line between the two places of one difference.
+  function connect() {
+    const svg = $('link'), rows = SIDES.map((which) => $('paper-' + which).querySelector('.on-row'));
+    const o = $('papers').getBoundingClientRect();
+    const drawable = rows.every(Boolean) && o.width > 0;
+    svg.toggleAttribute('hidden', !drawable);
+    if (!drawable) return;
+    const y = rows.map((row) => { const b = row.getBoundingClientRect(); return b.top + b.height / 2 - o.top; });
+    const a = $('paper-invoice').getBoundingClientRect().right - o.left - 8, b = $('paper-packing').getBoundingClientRect().left - o.left + 8, mid = (a + b) / 2;
+    svg.querySelector('path').setAttribute('d', `M${a} ${y[0]}C${mid} ${y[0]} ${mid} ${y[1]} ${b} ${y[1]}`);
+    $$('circle', svg).forEach((c, i) => { c.setAttribute('cx', i ? b : a); c.setAttribute('cy', y[i]); });
+  }
+  new ResizeObserver(connect).observe($('papers'));
+  addEventListener('keydown', (e) => {
+    if (screen !== 'result' || !lastResult.issues.length || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest('input, select, textarea, details, #settings')) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); select(current + step, true); }
+  });
+
+  // Everything in two tables, for those who want to go through it line by line.
+  // Drawn only while the panel is open; long documents make it heavy.
+  $('all-lines').addEventListener('toggle', () => { if (lastResult) drawTables(); });
+  function drawTables() {
+    if (!$('all-lines').open) return;
+    const t = T(), r = lastResult, tolerance = parseFloat($('tolerance').value) || 0;
+    $('totals').innerHTML = `<caption class="sr-only">${esc(t.totals)}</caption><tr><th scope="col"></th><th scope="col">${esc(t.invoice)}</th><th scope="col">${esc(t.packing)}</th></tr>`
+      + ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'].filter((f) => r.totals[f].invoice != null || r.totals[f].packing != null).map((f) => {
         const a = r.totals[f].invoice, b = r.totals[f].packing;
-        const isW = f.endsWith('weight');
-        const bad = a != null && b != null && Math.abs(a - b) > (isW ? Math.max(Math.abs(a), Math.abs(b)) * tol / 100 : 0) + 1e-9;
+        const bad = a != null && b != null && Math.abs(a - b) > (f.endsWith('weight') ? Math.max(Math.abs(a), Math.abs(b)) * tolerance / 100 : 0) + 1e-9;
         return `<tr><th scope="row">${esc(fieldLabel(f))}</th><td class="num${bad ? ' bad' : ''}">${num(a)}</td><td class="num${bad ? ' bad' : ''}">${num(b)}</td></tr>`;
       }).join('');
 
     $('match-note').textContent = t.match_note(t.match_by[r.key]);
-
-    const cols = ['quantity', 'cartons', 'hs_code', 'net_weight', 'gross_weight', 'unit_price', 'amount']
-      .filter((f) => r.pairs.some((p) => (p.invoice && p.invoice[f] != null && p.invoice[f] !== '') || (p.packing && p.packing[f] != null && p.packing[f] !== '')));
+    const has = (side, f) => side && side[f] != null && side[f] !== '';
+    const cols = ['quantity', 'cartons', 'carton_no', 'hs_code', 'net_weight', 'gross_weight', 'unit_price', 'amount', 'origin'].filter((f) => r.pairs.some((p) => has(p.invoice, f) || has(p.packing, f)));
     const cell = (p, f) => {
       const a = p.invoice ? p.invoice[f] : undefined, b = p.packing ? p.packing[f] : undefined;
-      const show = (v) => (v == null || v === '') ? '—' : (typeof v === 'number' ? num(v) : esc(v));
-      const isNum = typeof a === 'number' || typeof b === 'number';
-      return `<td class="${isNum ? 'num' : ''}${p.diffs[f] ? ' bad' : ''}">${show(a)}<span class="sub">${show(b)}</span></td>`;
+      const text = (v) => (v == null || v === '' ? '—' : typeof v === 'number' ? num(v) : esc(v));
+      return `<td class="${typeof a === 'number' || typeof b === 'number' ? 'num' : ''}${p.diffs[f] ? ' bad' : ''}">${text(a)}<span class="sub">${text(b)}</span></td>`;
     };
-    $('lines').innerHTML = `<caption class="sr-only">${esc(t.lines)}</caption><tr><th scope="col">${esc(t.item)}</th>${cols.map((f) => `<th scope="col">${esc(fieldLabel(f))}</th>`).join('')}</tr>` +
-      r.pairs.map((p) => {
-        const missing = !p.invoice ? t.not_on_invoice : !p.packing ? t.not_on_packing : '';
-        return `<tr class="${missing ? 'missing' : ''}"><th scope="row">${esc(p.label)}${missing ? `<span class="sub">${esc(missing)}</span>` : ''}</th>${cols.map((f) => cell(p, f)).join('')}</tr>`;
+    $('lines').innerHTML = `<caption class="sr-only">${esc(t.lines)}</caption><tr><th scope="col">${esc(t.item)}</th>${cols.map((f) => `<th scope="col">${esc(fieldLabel(f))}</th>`).join('')}</tr>`
+      + r.pairs.map((p) => {
+        const under = p.suggested ? p.packing.description + ' (?)' : !p.invoice ? t.not_on_invoice : !p.packing ? t.not_on_packing : '';
+        return `<tr class="${under ? 'missing' : ''}"><th scope="row">${esc(p.label)}${under ? `<span class="sub">${esc(under)}</span>` : ''}</th>${cols.map((f) => cell(p, f)).join('')}</tr>`;
       }).join('');
   }
 
-  // ---------- export ----------
+  // ---------- 3. e-mail ----------
+  function drawMail() {
+    const t = T(), number = readings.invoice.references.invoice_number || readings.packing.references.invoice_number;
+    const text = M.write(lastResult, decisions, mailLang, number, issueName);
+    // Keep what the user typed unless the decisions or the language changed.
+    if (text !== mailWritten) { $('text').value = text; mailWritten = text; }
+    $$('[data-mail-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mailLang === mailLang)));
+    $('recap').innerHTML = lastResult.issues.map((issue, i) => `<li><button type="button" class="pick" data-back="${i}"><span class="no">${i + 1}</span><strong>${esc(shortText(issue)[0])}</strong><span class="vals">${esc(t.decided[choiceOf(issue) || 'open_' + M.kind(issue)])}</span></button></li>`).join('');
+    fitMail();
+  }
+  function fitMail() { const box = $('text'); box.style.height = 'auto'; box.style.height = box.scrollHeight + 4 + 'px'; }
+  $('text').addEventListener('input', fitMail);
+  $('recap').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-back]');
+    if (button) { current = Number(button.dataset.back); show('result'); $('list').querySelector('[aria-current]').focus(); }
+  });
+  $$('[data-mail-lang]').forEach((b) => b.addEventListener('click', () => { mailLang = b.dataset.mailLang; drawMail(); }));
+  let toastTimer = 0;
+  $('copy').addEventListener('click', async () => {
+    let ok = true;
+    try { await navigator.clipboard.writeText($('text').value); } catch (e) { $('text').select(); ok = document.execCommand('copy'); }
+    $('toast').textContent = ok ? T().copied : T().copy_failed;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 2500);
+  });
+
+  // ---------- report ----------
   $('export').addEventListener('click', async () => {
     if (!lastResult) return;
     const t = T();
