@@ -86,6 +86,13 @@ npm test
 
 The comparison is in [`src/core.js`](src/core.js), PDF reading in [`src/pdf.js`](src/pdf.js), and the words it knows in other languages in [`src/words.js`](src/words.js). [PDF.js](https://mozilla.github.io/pdf.js/) and [SheetJS](https://sheetjs.com) (both Apache-2.0) are included in `vendor/`.
 
+## Planned
+
+- **Customs declaration as a third document.** Quantity, net weight and value compared per HS code, because a declaration often groups several invoice lines into one. Also total gross weight, packages, currency, delivery term and invoice number.
+- **Bill of lading and certificate of origin** after that.
+
+None of this is in the tool yet. If you work with declarations, [tell us](https://github.com/UmutAlaras/tradedoc-diff/issues) what you check by hand and which country's form you use.
+
 ## Contributing
 
 The most useful contribution is a real invoice and packing list with the names removed. See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in the [CHANGELOG](CHANGELOG.md).
