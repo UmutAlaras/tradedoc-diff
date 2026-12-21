@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (not released yet)
+## 3.0.0 — 2026-12-22
 
 - **New look and flow.** The two documents are drawn side by side and every difference is marked on them. Decide which one is right, then copy a correction e-mail in English or Turkish.
 - PDFs are shown as their own pages, with the marks on top. One click shows the lines that were read instead.
