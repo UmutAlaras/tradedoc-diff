@@ -294,18 +294,20 @@
 
   const BUILTIN_PERCENT = new Set([9, 10]);
   const BUILTIN_DATE = new Set([14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+  function formatCodeKind(code) {
+    if (typeof code !== 'string') return null;
+    const clean = code.split(';')[0]
+      .replace(/\\./g, '')
+      .replace(/"[^"]*"/g, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/[_*]./g, '');
+    if (clean.includes('%')) return 'percent';
+    if (/[yd]|mmm/i.test(clean)) return 'date';
+    return null;
+  }
   function formatKind(numFmtId, customFormats) {
     const code = customFormats.get(numFmtId);
-    if (code != null) {
-      const clean = code.split(';')[0]
-        .replace(/\\./g, '')
-        .replace(/"[^"]*"/g, '')
-        .replace(/\[[^\]]*\]/g, '')
-        .replace(/[_*]./g, '');
-      if (clean.includes('%')) return 'percent';
-      if (/[yd]|mmm/i.test(clean)) return 'date';
-      return null;
-    }
+    if (code != null) return formatCodeKind(code);
     if (BUILTIN_PERCENT.has(numFmtId)) return 'percent';
     if (BUILTIN_DATE.has(numFmtId)) return 'date';
     return null;
@@ -476,6 +478,71 @@
     return readXlsxFiles(files, selection);
   }
 
-  root.TradeDocXlsx = { readXlsx, readXlsxFiles, formatReportXlsx, MAX_ENTRY_SIZE, isEntrySizeAllowed, isHiddenRow };
+  function readXlsWorkbook(wb, X, selection) {
+    const sheetVisibility = wb.SheetNames.map((name, i) => !(wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i] && wb.Workbook.Sheets[i].Hidden));
+    let sheetIndex = typeof selection === 'number' ? selection
+      : typeof selection === 'string' ? wb.SheetNames.indexOf(selection)
+        : sheetVisibility.findIndex(Boolean);
+    if (sheetIndex < 0 || !wb.SheetNames[sheetIndex] || !sheetVisibility[sheetIndex])
+      sheetIndex = sheetVisibility.findIndex(Boolean);
+    const ws = wb.Sheets[wb.SheetNames[sheetIndex]];
+    if (!ws) throw new Error('No worksheet found in this file.');
+    const date1904 = !!(wb.Workbook && wb.Workbook.WBProps && wb.Workbook.WBProps.date1904);
+    const range = ws['!ref'] ? X.utils.decode_range(ws['!ref']) : null;
+    const firstRow = range ? range.s.r : 0;
+    const firstCol = range ? range.s.c : 0;
+    const rows = [];
+    let hiddenRows = 0, unreadableCells = 0;
+    if (range) {
+      for (let r = range.s.r; r <= range.e.r; r++) {
+        const info = ws['!rows'] && ws['!rows'][r];
+        if (info && info.hidden) {
+          rows.push([]);
+          hiddenRows++;
+          continue;
+        }
+        const row = [];
+        for (let c = range.s.c; c <= range.e.c; c++) {
+          const cell = ws[X.utils.encode_cell({ r, c })];
+          let val = '';
+          if (!cell) {
+            val = '';
+          } else if (cell.t === 'e') {
+            unreadableCells++;
+          } else if (cell.f != null && (cell.v === undefined || cell.v === null || (cell.t !== 's' && String(cell.v).trim() === ''))) {
+            unreadableCells++;
+          } else if (cell.t === 'd' && cell.v instanceof Date && !isNaN(cell.v)) {
+            val = `${String(cell.v.getUTCFullYear()).padStart(4, '0')}-${String(cell.v.getUTCMonth() + 1).padStart(2, '0')}-${String(cell.v.getUTCDate()).padStart(2, '0')}`;
+          } else if (cell.t === 'n' && typeof cell.v === 'number') {
+            const kind = typeof cell.z === 'number' ? formatKind(cell.z, new Map()) : formatCodeKind(cell.z);
+            if (kind === 'date') val = excelDateToIso(cell.v, date1904) ?? cell.v;
+            else if (kind === 'percent') val = `${Number((cell.v * 100).toPrecision(12))}%`;
+            else val = cell.v;
+          } else if (cell.t === 'b') {
+            val = Boolean(cell.v);
+          } else if (cell.v != null) {
+            val = String(cell.v);
+          }
+          row.push(val);
+        }
+        rows.push(row);
+      }
+    }
+    const merges = (ws['!merges'] || []).map((merge) => ({
+      r0: merge.s.r - firstRow, c0: merge.s.c - firstCol,
+      r1: merge.e.r - firstRow, c1: merge.e.c - firstCol
+    }));
+    Object.defineProperty(rows, 'hiddenRows', { value: hiddenRows });
+    Object.defineProperties(rows, {
+      unreadableCells: { value: unreadableCells },
+      merges: { value: merges },
+      sheetNames: { value: wb.SheetNames.slice() },
+      sheetVisibility: { value: sheetVisibility },
+      sheetIndex: { value: sheetIndex }
+    });
+    return rows;
+  }
+
+  root.TradeDocXlsx = { readXlsx, readXlsxFiles, readXlsWorkbook, formatReportXlsx, MAX_ENTRY_SIZE, isEntrySizeAllowed, isHiddenRow };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocXlsx;
 })(globalThis);

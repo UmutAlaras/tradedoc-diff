@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Old `.xls` files now count error cells and formulas without a result, and format dates and percentages the same way as `.xlsx` files.
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
 - When the page asks whether two lines are the same product, it now also shows that their quantities differ.
 
