@@ -1,0 +1,49 @@
+name: Wrong or missing result
+description: A document is read wrongly, a difference is missed, or there is a false alarm.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Before you attach a document, replace company names, people, addresses, bank details, prices and document numbers with made-up ones. Keep the layout, the column headings and the way numbers are written.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: The invoice says 10,000 meters and the packing list 12,000. This should be in the list.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What did you get?
+      placeholder: The quantity difference is not in the list.
+    validations:
+      required: true
+  - type: textarea
+    id: documents
+    attributes:
+      label: Documents or the part that goes wrong
+      description: Drag the files here, or copy the heading row and the rows that go wrong.
+  - type: dropdown
+    id: type
+    attributes:
+      label: File type
+      multiple: true
+      options:
+        - PDF
+        - Excel (.xlsx)
+        - Old Excel (.xls)
+        - CSV or text
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: Chrome on Windows
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: I removed or replaced real names, prices and document numbers.
+          required: true
