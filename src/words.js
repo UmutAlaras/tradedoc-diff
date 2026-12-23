@@ -57,6 +57,13 @@
       'koli no', 'koli numarasi', 'kap no', 'kap numarasi', 'kutu no',
       '箱号', '箱號', '件号', '箱唛', '纸箱号'
     ],
+    pcs_per_carton: [
+      'stuck pro karton', 'stueck pro karton', 'stk pro karton', 'menge pro karton', 'stuck karton', 'stk karton',
+      'piezas por caja', 'unidades por caja', 'cant por caja', 'uds por caja', 'piezas caja', 'uds caja',
+      'pieces par colis', 'unites par colis', 'qte par colis', 'pieces par carton', 'pcs par carton',
+      'koli ici adet', 'koli ici', 'koli ici miktar', 'koli basina adet', 'adet koli', 'kutu ici adet',
+      '每箱数量', '每箱數量', '每箱件数', '箱装数', '装箱数', '每箱'
+    ],
     net_weight: [
       'nettogewicht', 'netto gewicht', 'gewicht netto', 'netto', 'netto kg', 'gesamtnettogewicht',
       'peso neto', 'neto', 'peso neto kg', 'peso neto total',

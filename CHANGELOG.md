@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reads `PCS/CTN` / `Qty per carton` columns and warns when cartons × pieces per carton does not match the quantity (allowing a partly filled last carton and shared cartons).
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
 - When the page asks whether two lines are the same product, it now also shows that their quantities differ.
 
