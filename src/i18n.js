@@ -141,6 +141,7 @@
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'HS code' : L[p.field].toLowerCase()} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} is ${f(p.value)}`, p.doc === 'invoice' ? 'Invoice' : 'Packing list'],
         math: (p, f, L, name) => [`${name}: the amount does not add up`, `Invoice: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, written ${f(p.amount)}`],
+        carton_math: (p, f, L, name) => [`${name}: cartons × per carton does not match quantity`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${f(p.cartons)} × ${f(p.per)} = ${f(p.expect)}, written ${f(p.qty)}`],
         net_gt_gross: (p, f, L, name) => [name ? `${name}: net is heavier than gross` : 'Net weight is heavier than gross', p.converted ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)} ${p.netUnit}, gross ${f(p.gross)} ${p.grossUnit} (converted)` : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)}, gross ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: HS code is too short`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: HS code has an unusual length`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
@@ -168,6 +169,7 @@
         add_invoice: 'Please add it to the invoice.', remove_invoice: 'Please remove it from the invoice.',
         fix: {
           math: () => 'Please correct the amount and the invoice total.', net_gt_gross: () => 'Please check both weights and correct them.',
+          carton_math: () => 'Please check the carton count, pieces per carton and quantity.',
           carton_overlap: () => 'Please correct the carton numbers, or confirm that this is a mixed carton.', carton_gap: () => 'Please confirm whether a carton is missing or correct the numbers.',
           units_differ: () => 'Please use the same unit in both documents.', hs_short: () => 'Please send the full HS code.',
           mixed_unit_price: () => 'Please confirm the unit prices.',
@@ -272,7 +274,7 @@
       },
       fields: {
         sku: 'Ürün kodu / SKU', description: 'Açıklama', hs_code: 'GTİP / HS kodu', quantity: 'Miktar', unit: 'Birim',
-        cartons: 'Koli', carton_no: 'Koli numaraları', net_weight: 'Net ağırlık', gross_weight: 'Brüt ağırlık', unit_price: 'Birim fiyat',
+        cartons: 'Koli', carton_no: 'Koli numaraları', pcs_per_carton: 'Koli içi adet', net_weight: 'Net ağırlık', gross_weight: 'Brüt ağırlık', unit_price: 'Birim fiyat',
         amount: 'Tutar', origin: 'Menşe'
       },
       messages: {
@@ -284,6 +286,7 @@
         text_mismatch: (p, f, L) => `"${p.label}": ${L[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         nonpositive_value: (p, f, L) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${L[p.field].toLocaleLowerCase('tr-TR')} ${f(p.value)}.`,
         math: (p, f) => `Fatura ${rowTR(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
+        carton_math: (p, f) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${f(p.cartons)} koli × ${f(p.per)} adet/koli = ${f(p.expect)}, ama miktar ${f(p.qty)} yazıyor.`,
         net_gt_gross: (p, f) => p.converted
           ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)} ${p.netUnit}) brüt ağırlıktan (${f(p.gross)} ${p.grossUnit}) büyük (birim çevrilerek karşılaştırıldı).`
           : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
@@ -336,6 +339,7 @@
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'GTİP kodu' : lowTR(L[p.field])} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} ${f(p.value)}`, p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'],
         math: (p, f, L, name) => [`${name}: tutar tutmuyor`, `Fatura: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, yazan ${f(p.amount)}`],
+        carton_math: (p, f, L, name) => [`${name}: koli × koli içi adet miktarı tutmuyor`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${f(p.cartons)} × ${f(p.per)} = ${f(p.expect)}, yazan ${f(p.qty)}`],
         net_gt_gross: (p, f, L, name) => [name ? `${name}: neti brütünden ağır` : 'Net ağırlık brütten ağır', p.converted ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)} ${p.netUnit}, brüt ${f(p.gross)} ${p.grossUnit} (çevrildi)` : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)}, brüt ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: GTİP kodu kısa`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: GTİP kodunun uzunluğu alışılmadık`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
@@ -363,6 +367,7 @@
         add_invoice: 'Lütfen faturaya ekleyin.', remove_invoice: 'Lütfen faturadan çıkarın.',
         fix: {
           math: () => 'Lütfen tutarı ve fatura toplamını düzeltin.', net_gt_gross: () => 'Lütfen iki ağırlığı da kontrol edip düzeltin.',
+          carton_math: () => 'Lütfen koli sayısı, koli içi adet ve miktarı kontrol edip düzeltin.',
           carton_overlap: () => 'Lütfen koli numaralarını düzeltin ya da bunun karışık koli olduğunu teyit edin.', carton_gap: () => 'Eksik koli mi var, numara mı yanlış? Teyit eder misiniz?',
           units_differ: () => 'Lütfen iki belgede de aynı birimi kullanın.', hs_short: () => 'Lütfen GTİP kodunun tamamını gönderin.',
           mixed_unit_price: () => 'Birim fiyatları teyit eder misiniz?',

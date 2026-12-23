@@ -13,6 +13,7 @@
     unit: ['unit', 'uom', 'unit of measure', 'units of measure'],
     cartons: ['cartons', 'ctns', 'ctn', 'packages', 'pkgs', 'no of packages', 'number of packages', 'boxes', 'cases', 'carton qty'],
     carton_no: ['carton no', 'carton nos', 'carton number', 'carton numbers', 'ctn no', 'ctn nos', 'ctns no', 'c no', 'case no', 'case number', 'package no', 'package number', 'box no', 'box number'],
+    pcs_per_carton: ['pcs ctn', 'pcs per ctn', 'pcs per carton', 'pieces per carton', 'qty ctn', 'qty per ctn', 'qty per carton', 'quantity per carton', 'units per carton', 'pcs box', 'pcs per box', 'qty box', 'qty per box', 'pcs pkg', 'pcs per pkg', 'pcs per package', 'units per box', 'per ctn', 'per carton', 'pack size'],
     net_weight: ['net weight', 'net wt', 'nw', 'n w', 'net', 'net kg', 'net weight kg', 'total net weight'],
     gross_weight: ['gross weight', 'gross wt', 'gw', 'g w', 'gross', 'gross kg', 'gross weight kg', 'total gross weight'],
     unit_price: ['unit price', 'price', 'price unit', 'unit cost', 'rate', 'price per unit', 'unit value'],
@@ -22,7 +23,7 @@
 
   const FIELD_LABELS = {
     sku: 'Item / SKU', description: 'Description', hs_code: 'HS code', quantity: 'Quantity', unit: 'Unit',
-    cartons: 'Cartons', carton_no: 'Carton numbers', net_weight: 'Net weight', gross_weight: 'Gross weight', unit_price: 'Unit price',
+    cartons: 'Cartons', carton_no: 'Carton numbers', pcs_per_carton: 'Qty / carton', net_weight: 'Net weight', gross_weight: 'Gross weight', unit_price: 'Unit price',
     amount: 'Amount', origin: 'Origin'
   };
 
@@ -830,7 +831,7 @@
       for (const f of Object.keys(mapping)) {
         const raw = get(f);
         if (f === 'hs_code' && typeof raw === 'number') item[f] = hsFromNumber(raw);
-        else item[f] = COMPARE_NUM.includes(f) ? parseNumber(raw, style) : (raw == null ? '' : String(raw).trim());
+        else item[f] = (COMPARE_NUM.includes(f) || f === 'pcs_per_carton') ? parseNumber(raw, style) : (raw == null ? '' : String(raw).trim());
       }
       item._units = {
         quantity: unitIn(get('quantity')) || unitIn(item.unit) || headerUnits.quantity,
@@ -1317,6 +1318,38 @@
       checkRowWeight('packing', it);
       if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'packing', it.row, add, spots('packing', [it], 'hs_code'));
     });
+    const sharedCartonItems = (items) => {
+      const shared = new Set();
+      const entries = [];
+      for (const item of items) {
+        if (!item._cartonRanges) continue;
+        for (const r of item._cartonRanges) entries.push({ item, ...r });
+      }
+      for (let i = 0; i < entries.length; i++) {
+        for (let j = i + 1; j < entries.length; j++) {
+          const a = entries[i], b = entries[j];
+          if (a.item === b.item || a.prefix !== b.prefix) continue;
+          if (a.from <= b.to && b.from <= a.to) { shared.add(a.item); shared.add(b.item); }
+        }
+      }
+      return shared;
+    };
+    const checkCartonMath = (doc, items) => {
+      const shared = sharedCartonItems(items);
+      for (const it of items) {
+        if (shared.has(it)) continue;
+        if (it.cartons == null || it.pcs_per_carton == null || it.quantity == null) continue;
+        if (it.cartons <= 0 || it.pcs_per_carton <= 0 || it.quantity <= 0) continue;
+        if (!Number.isInteger(it.cartons)) continue;
+        const expect = Math.round(it.cartons * it.pcs_per_carton * 1000) / 1000;
+        const minPartial = Math.round((it.cartons - 1) * it.pcs_per_carton * 1000) / 1000;
+        if (it.quantity > expect + 1e-6 || it.quantity <= minPartial + 1e-6) {
+          add('warning', 'carton_math', { doc, row: it.row, cartons: it.cartons, per: it.pcs_per_carton, expect, qty: it.quantity }, null, spots(doc, [it], 'quantity', 'cartons', 'pcs_per_carton'));
+        }
+      }
+    };
+    checkCartonMath('invoice', invoice);
+    checkCartonMath('packing', packing);
     checkCartonNumbers('invoice', invoice, add, note, spots);
     checkCartonNumbers('packing', packing, add, note, spots);
 
@@ -1589,6 +1622,7 @@
     text_mismatch: (p) => `"${p.label}": ${FIELD_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     nonpositive_value: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.value)}.`,
     math: (p, f) => `Invoice ${rowEN(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
+    carton_math: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: ${f(p.cartons)} cartons × ${f(p.per)} per carton = ${f(p.expect)}, but quantity says ${f(p.qty)}.`,
     net_gt_gross: (p, f) => p.converted
       ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)} ${p.netUnit}) is higher than gross weight (${f(p.gross)} ${p.grossUnit}) (compared after unit conversion).`
       : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
