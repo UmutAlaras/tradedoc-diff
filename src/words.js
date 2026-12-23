@@ -159,6 +159,26 @@
     [/₺|(?:^|[^A-Za-z])TL(?![A-Za-z])/, 'TRY'], [/\brmb\b|人民币|人民幣|(?:^|[\d\s(])元/i, 'CNY'], [/日元/, 'JPY']
   ];
 
-  root.TradeDocWords = { HEADERS, TOTAL_WORDS, SUBTOTAL_WORDS, DECLARED, CHARGES, DETAILS, REFERENCES, UNITS, COUNTRIES, CURRENCY_CODES, CURRENCY_NAMES };
+  // Document titles above the table, used to warn when the invoice and packing list are in the wrong boxes.
+  const DOC_TITLES = {
+    invoice: [
+      'commercial invoice', 'proforma invoice', 'pro forma invoice', 'export invoice', 'tax invoice', 'customs invoice', 'invoice',
+      'handelsrechnung', 'proformarechnung', 'ausfuhrrechnung', 'rechnung',
+      'factura comercial', 'factura proforma', 'factura de exportacion', 'factura',
+      'facture commerciale', 'facture proforma', 'facture d exportation', 'facture',
+      'ticari fatura', 'proforma fatura', 'ihracat faturasi', 'fatura',
+      '商业发票', '商業發票', '形式发票', '形式發票', '出口发票', '发票', '發票'
+    ],
+    packing: [
+      'packing list', 'packing slip', 'packing note', 'weight list', 'weight and packing list',
+      'packliste', 'lieferschein', 'verpackungsliste', 'gewichtsliste',
+      'lista de empaque', 'lista de embalaje', 'nota de empaque', 'relacion de bultos',
+      'liste de colisage', 'bordereau de colisage', 'bon de livraison',
+      'ceki listesi', 'paketleme listesi', 'ambalaj listesi',
+      '装箱单', '裝箱單', '包装单', '包裝單', '重量单'
+    ]
+  };
+
+  root.TradeDocWords = { HEADERS, TOTAL_WORDS, SUBTOTAL_WORDS, DECLARED, CHARGES, DETAILS, REFERENCES, UNITS, COUNTRIES, CURRENCY_CODES, CURRENCY_NAMES, DOC_TITLES };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocWords;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
