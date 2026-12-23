@@ -1147,7 +1147,7 @@
             const mixed = side._mixedUnits && side._mixedUnits[f];
             if (mixed) {
               pair.diffs[f] = true;
-              add('warning', 'units_differ', { label: String(label), aUnit: mixed[0], bUnit: mixed[1] }, k, spots(doc, lines, f));
+              add('warning', 'units_differ', { label: String(label), doc, field: f, aUnit: mixed[0], bUnit: mixed[1] }, k, spots(doc, lines, f));
             }
           }
         }
@@ -1202,7 +1202,7 @@
         const ua = a._units && a._units[f], ub = b._units && b._units[f];
         if (ua && ub && ua !== ub && ['quantity', 'net_weight', 'gross_weight'].includes(f)) {
           pair.diffs[f] = true;
-          add('warning', 'units_differ', { label: String(label), aUnit: ua, bUnit: ub }, k, both(f));
+          add('warning', 'units_differ', { label: String(label), field: f, aUnit: ua, bUnit: ub }, k, both(f));
           continue;
         }
         const isWeight = f === 'net_weight' || f === 'gross_weight';
@@ -1585,7 +1585,7 @@
     mixed_origin: (p) => `"${p.label}" has different origins on several lines of the ${p.doc === 'invoice' ? 'invoice' : 'packing list'}: ${p.values.join(', ')}.`,
     ambiguous_number: (p) => `Numbers like 1.234 are ambiguous in the ${p.doc}; checked as 1.234. Fix the decimal style if this is wrong.`,
     merged_numeric_cells: () => 'Merged cells in number columns: check those totals by hand.',
-    units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
+    units_differ: (p) => `"${p.label}": ${p.field && FIELD_LABELS[p.field] ? FIELD_LABELS[p.field].toLowerCase() + ' ' : ''}units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
     reference_mismatch: (p) => `${REF_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     amount_arithmetic: (p, f) => p.check === 'lines'
       ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} line amounts total ${f(p.a)}, but the subtotal says ${f(p.b)}.`
