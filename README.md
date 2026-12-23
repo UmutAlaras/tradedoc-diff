@@ -33,8 +33,8 @@ No documents at hand? Click **Open the sample shipment** on the first screen. It
 | **Carton numbers** | `1-5` and `5-8` overlap, or a number is skipped |
 | **Invoice arithmetic** | 150 × 4.00 = 600, but the line says 620 |
 | **Totals** | The written total against the lines, and against the other document |
-| **Buyer, delivery term, currency** | FOB on one document, CIF on the other |
-| **References** | Invoice number, purchase order, AWB or B/L number |
+| **Companies, delivery term, currency, ports** | FOB on one document, CIF on the other |
+| **References** | Invoice number, purchase order, contract, L/C, AWB or B/L number |
 
 When the total quantities differ, it also says which items the difference comes from.
 

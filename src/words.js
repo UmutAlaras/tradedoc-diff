@@ -106,7 +106,7 @@
     quantity: ['gesamtmenge', 'cantidad total', 'quantite totale', 'toplam miktar', 'toplam adet', '总数量', '總數量'],
     subtotal: ['zwischensumme', 'sous total', 'sous-total', 'ara toplam', '小计', '小計'],
     total_amount: ['rechnungsbetrag', 'gesamtbetrag', 'importe total', 'montant total', 'genel toplam', 'fatura toplami', '总金额', '總金額'],
-    freight: ['fracht', 'frachtkosten', 'flete', 'fret', 'navlun', '运费', '運費'],
+    freight: ['fracht', 'frachtkosten', 'flete', 'fret', 'navlun ve sigorta', 'navlun & sigorta', 'navlun', '运费', '運費'],
     insurance: ['versicherung', 'seguro', 'assurance', 'sigorta', '保险费', '保險費']
   };
 
@@ -117,7 +117,12 @@
   const DETAILS = {
     buyer: ['buyer', 'sold to', 'bill to', 'invoice to', 'customer', 'importer', 'messrs', 'purchaser', 'kaufer', 'kunde', 'rechnungsempfanger', 'rechnung an', 'comprador', 'cliente', 'facturar a', 'acheteur', 'client', 'facture a', 'alici', 'musteri', 'ithalatci', '买方', '買方', '买家', '客户', '客戶', '购货方'],
     consignee: ['consignee', 'consigned to', 'ship to', 'deliver to', 'empfanger', 'warenempfanger', 'consignatario', 'destinatario', 'enviar a', 'destinataire', 'livrer a', 'gonderilen', '收货人', '收貨人'],
+    seller: ['seller', 'vendor', 'supplier', 'verkaufer', 'lieferant', 'vendedor', 'proveedor', 'vendeur', 'fournisseur', 'satici', 'tedarikci', '卖方', '賣方', '供货方'],
+    shipper: ['shipper', 'consignor', 'sender', 'absender', 'versender', 'remitente', 'expedidor', 'expediteur', 'gonderici', 'gonderen', 'yukleyici', '发货人', '發貨人', '托运人'],
+    exporter: ['exporter', 'ausfuhrer', 'exporteur', 'exportador', 'ihracatci', '出口商', '出口人'],
     delivery_term: ['terms of delivery', 'delivery terms', 'delivery term', 'terms of trade', 'trade terms', 'price terms', 'shipping terms', 'incoterms', 'incoterm', 'incoterms 2020', 'incoterms 2010', 'delivery', 'lieferbedingung', 'lieferbedingungen', 'condiciones de entrega', 'condicion de entrega', 'conditions de livraison', 'teslim sekli', 'teslim sarti', '贸易条款', '貿易條款', '贸易术语', '价格条款', '成交方式', '交货条件'],
+    port_of_loading: ['port of loading', 'loading port', 'port of shipment', 'port of departure', 'airport of departure', 'yukleme limani', 'cikis limani', 'verladehafen', 'abgangshafen', 'puerto de carga', 'puerto de embarque', 'port de chargement', 'port d embarquement', '装运港', '裝運港', '装货港', '起运港'],
+    port_of_discharge: ['port of discharge', 'discharge port', 'port of destination', 'destination port', 'final destination', 'airport of destination', 'tahliye limani', 'varis limani', 'bosaltma limani', 'varis yeri', 'loschhafen', 'loeschhafen', 'bestimmungshafen', 'zielhafen', 'puerto de descarga', 'puerto de destino', 'port de dechargement', 'port de destination', '卸货港', '卸貨港', '目的港'],
     currency: ['currency', 'invoice currency', 'wahrung', 'moneda', 'divisa', 'devise', 'monnaie', 'para birimi', 'doviz', 'doviz cinsi', '币种', '幣種', '币别', '币制', '货币', '貨幣']
   };
 
@@ -125,7 +130,9 @@
   const REFERENCES = {
     invoice_number: ['ref invoice', 'rechnungsnummer', 'rechnungs-nr', 'rechnung nr', 'número de factura', 'numero de factura', 'factura nº', 'factura no', 'nº de factura', 'numéro de facture', 'numero de facture', 'n° de facture', 'facture n°', 'facture no', 'fatura numarası', 'fatura no', '发票号码', '發票號碼', '发票编号', '发票号', '發票號'],
     purchase_order: ['bestellnummer', 'bestell-nr', 'número de pedido', 'nº de pedido', 'pedido nº', 'pedido no', 'n° de commande', 'commande n°', 'sipariş no', '订单号码', '订单编号', '订单号', '訂單號'],
-    transport_reference: ['konşimento no', '提单号', '提單號']
+    transport_reference: ['konşimento no', '提单号', '提單號'],
+    lc_number: ['akreditif no', 'akreditif numarası', 'akkreditivnummer', 'akkreditiv-nr', 'akkreditiv nr', 'crédito documentario nº', 'carta de crédito nº', 'crédit documentaire n°', '信用证号', '信用證號'],
+    contract_number: ['sözleşme no', 'sözleşme numarası', 'kontrat no', 'vertragsnummer', 'vertrags-nr', 'vertrag nr', 'número de contrato', 'contrato nº', 'contrato no', 'numéro de contrat', 'contrat n°', 'contrat no', '合同号', '合同编号', '合同號']
   };
 
   const UNITS = {

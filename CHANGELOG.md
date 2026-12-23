@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.1.0 — 2026-12-23
+
+**Differences it used to miss**
+- Cartons and weights are compared when one document has them on the lines and the other only as a written total.
+- Units in a column heading count: `Net Weight (kg)` against `Net Weight (lbs)`, `Qty (DOZ)` against `Qty (PCS)`. Different units of one item are no longer added up.
+- Net weight above gross weight is also checked on the invoice and on the totals.
+- New: seller, shipper, exporter, ports of loading and discharge, L/C number and contract number, when both documents have them.
+- Empty units, origins, prices and amounts are reported as not checked when both documents have that column.
+- The same document on both sides gets a warning instead of a clean result.
+
+**Reading**
+- `0,850` is 0.85, not 850. Also reads `1'234.50`, `(150.00)` as negative, and `50 m2` as 50.
+- A product called "Total Care Cream" no longer ends the table.
+- Knows headings such as `H.S. Code` and `G.T.İ.P.`, and headings on two rows.
+- CSV files with a title above the table, `|` separators or inch signs. Rotated PDF pages.
+- Excel cells with an error or a formula without a result are counted and shown. Dates and percentages keep their meaning.
+- Fixed: false alarms on correct invoices with a subtotal, freight and insurance.
+
+**Using it**
+- The page can be printed. On a phone, *Show* goes to either document and back to the list.
+- Asks before a new check deletes your decisions, and never overwrites an e-mail you have edited.
+- Decisions and changes are announced to screen readers.
+
 ## 3.0.1 — 2026-12-23
 
 - Fixed: when quantities or HS codes were missing from a document, or a single cell was empty, the result still said that every check was done. It now says what could not be checked, and such a line no longer gets a tick.

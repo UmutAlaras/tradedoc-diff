@@ -16,7 +16,24 @@
       .concat(e.parts.length > shown.length ? [`${others}:\u00a0${amount(rest)}`] : []).join(', ');
   }
   const lowTR = (text) => text.replace(/ \/ .*$/, '').toLocaleLowerCase('tr-TR');
-  const DETAILS_TR = { buyer: 'Alıcı', consignee: 'Gönderilen', delivery_term: 'Teslim şekli', currency: 'Para birimi', invoice_number: 'Fatura numarası' };
+  const DETAILS_EN = {
+    buyer: 'Buyer', consignee: 'Consignee', seller: 'Seller', shipper: 'Shipper', exporter: 'Exporter',
+    delivery_term: 'Delivery term', port_of_loading: 'Port of loading', port_of_discharge: 'Port of discharge',
+    currency: 'Currency', invoice_number: 'Invoice number'
+  };
+  const REFS_EN = {
+    invoice_number: 'Invoice number', purchase_order: 'Purchase order', transport_reference: 'AWB / B/L number',
+    lc_number: 'L/C number', contract_number: 'Contract number'
+  };
+  const DETAILS_TR = {
+    buyer: 'Alıcı', consignee: 'Gönderilen', seller: 'Satıcı', shipper: 'Gönderici', exporter: 'İhracatçı',
+    delivery_term: 'Teslim şekli', port_of_loading: 'Yükleme limanı', port_of_discharge: 'Tahliye limanı',
+    currency: 'Para birimi', invoice_number: 'Fatura numarası'
+  };
+  const REFS_TR = {
+    invoice_number: 'Fatura numarası', purchase_order: 'Satın alma siparişi', transport_reference: 'AWB / B/L numarası',
+    lc_number: 'Akreditif numarası', contract_number: 'Sözleşme numarası'
+  };
 
   const LANGS = {
     en: {
@@ -36,6 +53,12 @@
         checks_money: 'Money', checks_money_text: 'Line arithmetic, totals, currency',
         checks_document: 'Document', checks_document_text: 'Invoice number, buyer, delivery term',
         sheet: 'Sheet', same_sheet_warning: 'Both sides read the same sheet of the same file.',
+        same_doc_warning: 'Both boxes hold the same document. Drop the invoice on the left and the packing list on the right.',
+        same_doc_title: 'Same document on both sides',
+        same_doc_hint: 'A document always matches itself. Replace one side with the other document.',
+        confirm_again: 'Starting a new check will clear your decisions for these documents.',
+        confirm_again_yes: 'Clear and start new check',
+        confirm_again_no: 'Keep decisions',
         tolerance: 'Weight tolerance', number_style: 'Decimal style',
         settings_reading: 'Reading',
         mapping_hint: 'If a column was matched wrongly, change it here; the check runs again at once.',
@@ -48,8 +71,10 @@
         no_diff_partial: 'No differences in what could be checked',
         clean_hint: 'Every check could be done and the documents agree.',
         mail: 'Correction e-mail', keys_hint: 'Move between differences with', show_mark: 'Show on the document',
+        show_on_invoice: 'Show on invoice', show_on_packing: 'Show on packing list', back_to_list: 'Back to list',
         which_right: 'Which one is right?', what_to_do: 'What should happen?', same_product: 'Are these the same product?',
         choice: { invoice: 'Invoice', packing: 'Packing list', skip: 'Ignore', fix: 'Ask to correct', same: 'Same product', different: 'Different products', settings: 'Open settings' },
+        decision_cleared: 'decision cleared',
         answers: 'Your answers', answer_same: 'same product', answer_different: 'different products', undo: 'Undo',
         notes: (n) => `${n} ${n === 1 ? 'check' : 'checks'} could not be done`, notes_only: 'Notes',
         page_view: 'PDF page', lines_view: 'Lines as read', view: 'View', enlarge: 'Enlarge', page_of: (n, all) => `Page ${n} of ${all}`,
@@ -58,6 +83,8 @@
         line_ok: 'no difference', line_marks: (list) => `difference ${list}`, line_unchecked: 'not compared', line_partial: 'not everything on this line could be checked',
         mail_title: 'Send it to your supplier', mail_hint: 'The text follows your decisions. Differences you have not decided on are asked as questions.',
         mail_back: 'Back to the documents', mail_language: 'E-mail language', mail_copy: 'Copy text', mail_text: 'E-mail text',
+        mail_conflict: 'You edited the e-mail, and a decision or the language changed.',
+        mail_use_new: 'Use new text', mail_keep_mine: 'Keep my text',
         copied: 'Text copied', copy_failed: 'Could not copy. Select the text and copy it.',
         decisions: 'Your decisions', decisions_hint: 'Click a difference to change it.',
         decided: { invoice: 'Invoice is right', packing: 'Packing list is right', skip: 'Not in the e-mail', fix: 'Correction will be asked', open_two: 'Will be asked as a question', open_one: 'Correction will be asked', open_match: 'Will be asked as a question', open_reading: 'Not in the e-mail' },
@@ -65,6 +92,7 @@
         source: 'Source code on GitHub',
         no_file: 'No file yet.', not_in_doc: '— not in this document —', column: 'Column',
         hidden_rows: (n) => `${n} hidden rows were skipped.`,
+        unreadable_cells: (n) => `${n} cells hold an Excel error or a formula without a saved result and were read as empty.`,
         no_diff: '✓ No differences found', no_diff_notices: (n) => `No differences in what could be checked — ${n} checks not possible`,
         notices_count: (n) => `${n} checks not possible`,
         errors: (n) => `${n} error${n > 1 ? 's' : ''}`, warnings: (n) => `${n} warning${n > 1 ? 's' : ''}`,
@@ -80,6 +108,7 @@
         err_xlsx_entry_large: (name) => `"${name}" contains spreadsheet data larger than the 100 MB safety limit and cannot be read.`,
         err_pdf_scanned: (name) => `"${name}" has no selectable text. It is probably a scanned page or a photo, which TradeDoc Diff cannot read yet. Use the Excel file or a PDF exported from your system.`,
         err_pdf_password: (name) => `"${name}" is password-protected. Open it, save a copy without a password, and try again.`,
+        err_pdf_file_protocol: 'PDF files cannot be read when the page is opened directly from disk (file://). To check PDFs, use the website or a local server.',
         pdf_note: 'Rebuilt from the position of the words in the PDF. Check the columns under Settings.',
         err_empty: (names) => `No line items were found in ${names}. The table under the column headings is empty. This may be a blank template, or the items may be on another worksheet.`,
         and: 'and',
@@ -96,7 +125,12 @@
       },
       fields: null, // English field labels come from core
       messages: null, // English messages come from core
-      details: { buyer: 'Buyer', consignee: 'Consignee', delivery_term: 'Delivery', currency: 'Currency', invoice_number: 'Invoice no', purchase_order: 'Order no', transport_reference: 'AWB / B/L' },
+      details: {
+        buyer: 'Buyer', consignee: 'Consignee', seller: 'Seller', shipper: 'Shipper', exporter: 'Exporter',
+        delivery_term: 'Delivery', port_of_loading: 'Loading port', port_of_discharge: 'Discharge port',
+        currency: 'Currency', invoice_number: 'Invoice no', purchase_order: 'Order no', transport_reference: 'AWB / B/L',
+        lc_number: 'L/C no', contract_number: 'Contract no'
+      },
       // Short form for the list: [title, values]. "name" is the item the issue is about.
       short: {
         missing_on_invoice: (p, f, L, name) => [`${name} is not on the invoice`, `Packing list: ${p.label}`],
@@ -105,7 +139,7 @@
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'HS code' : L[p.field].toLowerCase()} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} is ${f(p.value)}`, p.doc === 'invoice' ? 'Invoice' : 'Packing list'],
         math: (p, f, L, name) => [`${name}: the amount does not add up`, `Invoice: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, written ${f(p.amount)}`],
-        net_gt_gross: (p, f, L, name) => [`${name}: net is heavier than gross`, `Packing list: net ${f(p.net)}, gross ${f(p.gross)}`],
+        net_gt_gross: (p, f, L, name) => [name ? `${name}: net is heavier than gross` : 'Net weight is heavier than gross', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)}, gross ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: HS code is too short`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: HS code has an unusual length`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         declared_total_mismatch: (p, f, L) => [`Total ${L[p.field].toLowerCase()} differs`, `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
@@ -115,12 +149,12 @@
         mixed_origin: (p, f, L, name) => [`${name}: several origins`, p.values.join(', ')],
         ambiguous_number: (p) => ['Numbers like 1.234 can be read two ways', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: read as 1.234, set the decimal style if this is wrong`],
         units_differ: (p, f, L, name) => [`${name}: units differ`, `Invoice ${p.aUnit}, packing list ${p.bUnit}`],
-        reference_mismatch: (p) => [`${p.field === 'invoice_number' ? 'Invoice number' : p.field === 'purchase_order' ? 'Purchase order' : 'AWB / B/L number'} differs`, `Invoice ${p.a}, packing list ${p.b}`],
+        reference_mismatch: (p) => [`${REFS_EN[p.field]} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         amount_arithmetic: (p, f) => [p.check === 'lines' ? 'The amounts do not add up to the subtotal' : 'Subtotal and charges do not add up to the total', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: calculated ${f(p.a)}, written ${f(p.b)}`],
         possible_match: (p) => ['Same product, different wording?', `Invoice "${p.a}", packing list "${p.b}"`],
         carton_overlap: (p) => [`Carton ${p.cartons} is listed twice`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.a} (${p.aRange}) and ${p.b} (${p.bRange})`],
         carton_gap: (p) => [`Carton ${p.cartons} is skipped`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.before}, then ${p.after}`],
-        detail_mismatch: (p) => [`${{ buyer: 'Buyer', consignee: 'Consignee', delivery_term: 'Delivery term', currency: 'Currency' }[p.field]} differs`, `Invoice ${p.a}, packing list ${p.b}`],
+        detail_mismatch: (p) => [`${DETAILS_EN[p.field]} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         mixed_currency: (p) => ['More than one currency', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.values.join(', ')}`]
       },
       letter: {
@@ -134,8 +168,13 @@
           math: () => 'Please correct the amount and the invoice total.', net_gt_gross: () => 'Please check both weights and correct them.',
           carton_overlap: () => 'Please correct the carton numbers, or confirm that this is a mixed carton.', carton_gap: () => 'Please confirm whether a carton is missing or correct the numbers.',
           units_differ: () => 'Please use the same unit in both documents.', hs_short: () => 'Please send the full HS code.',
-          mixed_unit_price: () => 'Please confirm the unit prices.', mixed_currency: () => 'Please confirm the currency of the invoice.',
+          mixed_unit_price: () => 'Please confirm the unit prices.',
+          mixed_currency: (p) => p && p.doc === 'packing' ? 'Please confirm the currency of the packing list.' : 'Please confirm the currency of the invoice.',
           other: () => 'Please check and correct this.'
+        },
+        fact: {
+          mixed_unit_price: (p) => `"${p.label}" has different unit prices on several lines in the ${p.doc === 'packing' ? 'packing list' : 'invoice'}.`,
+          units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}).`
         }
       }
     },
@@ -157,6 +196,12 @@
         checks_money: 'Para', checks_money_text: 'Satır hesabı, toplamlar, para birimi',
         checks_document: 'Belge', checks_document_text: 'Fatura no, alıcı, teslim şekli',
         sheet: 'Sayfa', same_sheet_warning: 'İki taraf da aynı dosyanın aynı sayfasını okuyor.',
+        same_doc_warning: 'İki kutuda da aynı belge var. Sol tarafa faturayı, sağ tarafa çeki listesini bırakın.',
+        same_doc_title: 'İki tarafta da aynı belge var',
+        same_doc_hint: 'Bir belge kendisiyle her zaman uyuşur. Bir tarafa diğer belgeyi yükleyin.',
+        confirm_again: 'Yeni kontrol başlatmak bu belgeler için verdiğiniz kararları silecek.',
+        confirm_again_yes: 'Kararları sil ve yeni kontrol başlat',
+        confirm_again_no: 'Vazgeç',
         tolerance: 'Ağırlık toleransı', number_style: 'Ondalık biçimi',
         settings_reading: 'Okuma',
         mapping_hint: 'Bir sütun yanlış eşlendiyse buradan değiştirin; kontrol hemen yeniden yapılır.',
@@ -169,8 +214,10 @@
         no_diff_partial: 'Kontrol edilebilenlerde fark yok',
         clean_hint: 'Bütün kontroller yapıldı, belgeler birbirini tutuyor.',
         mail: 'Düzeltme e-postası', keys_hint: 'Farklar arasında gezmek için', show_mark: 'Belgede göster',
+        show_on_invoice: 'Faturada göster', show_on_packing: 'Çeki listesinde göster', back_to_list: 'Listeye dön',
         which_right: 'Hangisi doğru?', what_to_do: 'Ne yapılsın?', same_product: 'Bunlar aynı ürün mü?',
         choice: { invoice: 'Fatura', packing: 'Çeki listesi', skip: 'Yok say', fix: 'Düzeltilsin', same: 'Aynı ürün', different: 'Farklı ürünler', settings: 'Ayarları aç' },
+        decision_cleared: 'karar kaldırıldı',
         answers: 'Yanıtlarınız', answer_same: 'aynı ürün', answer_different: 'farklı ürünler', undo: 'Geri al',
         notes: (n) => `${n} kontrol yapılamadı`, notes_only: 'Notlar',
         page_view: 'PDF sayfası', lines_view: 'Okunan satırlar', view: 'Görünüm', enlarge: 'Büyüt', page_of: (n, all) => `Sayfa ${n} / ${all}`,
@@ -179,6 +226,8 @@
         line_ok: 'fark yok', line_marks: (list) => `fark ${list}`, line_unchecked: 'karşılaştırılmadı', line_partial: 'bu satırda her şey kontrol edilemedi',
         mail_title: 'Tedarikçiye gönderin', mail_hint: 'Metin, verdiğiniz kararlardan yazıldı. Karar vermediğiniz farklar soru olarak soruluyor.',
         mail_back: 'Belgelere dön', mail_language: 'E-posta dili', mail_copy: 'Metni kopyala', mail_text: 'E-posta metni',
+        mail_conflict: 'E-postayı düzenlediniz; ardından bir karar veya dil değişti.',
+        mail_use_new: 'Yeni metni kullan', mail_keep_mine: 'Benim metnim kalsın',
         copied: 'Metin kopyalandı', copy_failed: 'Kopyalanamadı, metni seçip kopyalayın',
         decisions: 'Kararlarınız', decisions_hint: 'Değiştirmek için farka tıklayın.',
         decided: { invoice: 'Fatura doğru', packing: 'Çeki listesi doğru', skip: 'E-postada yok', fix: 'Düzeltme istenecek', open_two: 'Soru olarak sorulacak', open_one: 'Düzeltme istenecek', open_match: 'Soru olarak sorulacak', open_reading: 'E-postada yok' },
@@ -186,6 +235,7 @@
         source: 'GitHub\'da kaynak kodu',
         no_file: 'Henüz dosya yok.', not_in_doc: '— bu belgede yok —', column: 'Sütun',
         hidden_rows: (n) => `${n} gizli satır atlandı.`,
+        unreadable_cells: (n) => `${n} hücrede Excel hatası ya da sonucu kaydedilmemiş formül var; boş okundu.`,
         no_diff: '✓ Fark bulunamadı', no_diff_notices: (n) => `Kontrol edilebilenlerde fark yok — ${n} kontrol yapılamadı`,
         notices_count: (n) => `${n} kontrol yapılamadı`,
         errors: (n) => `${n} hata`, warnings: (n) => `${n} uyarı`,
@@ -201,6 +251,7 @@
         err_xlsx_entry_large: (name) => `"${name}" içindeki açılmış tablo verisi 100 MB sınırını aşıyor; dosya okunamıyor.`,
         err_pdf_scanned: (name) => `"${name}" içinde seçilebilir metin yok. Büyük olasılıkla taranmış bir sayfa ya da fotoğraf; TradeDoc Diff bunları henüz okuyamıyor. Excel dosyasını ya da sisteminizden alınmış bir PDF'i kullanın.`,
         err_pdf_password: (name) => `"${name}" şifreli. Dosyayı açıp şifresiz bir kopyasını kaydedin ve yeniden deneyin.`,
+        err_pdf_file_protocol: 'Sayfa doğrudan dosyadan (file://) açıldığında PDF okunamaz. PDF için siteyi ya da yerel sunucuyu kullanın.',
         pdf_note: "PDF'teki kelimelerin yerinden yeniden kuruldu. Sütunları Ayarlar'dan kontrol edebilirsiniz.",
         err_empty: (names) => `${names} içinde ürün satırı bulunamadı. Sütun başlıklarının altındaki tablo boş. Bu boş bir şablon olabilir ya da ürünler başka bir sayfada olabilir.`,
         and: 've',
@@ -227,11 +278,11 @@
         text_mismatch: (p, f, L) => `"${p.label}": ${L[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         nonpositive_value: (p, f, L) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${L[p.field].toLocaleLowerCase('tr-TR')} ${f(p.value)}.`,
         math: (p, f) => `Fatura ${rowTR(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
-        net_gt_gross: (p, f) => `Çeki listesi ${rowTR(p.row)}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
+        net_gt_gross: (p, f) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
         hs_short: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" 6 haneden kısa.`,
         hs_length: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" alışılmadık uzunlukta (${p.digits} hane).`,
         declared_total_mismatch: (p, f) => `Toplam ${({ cartons: 'koli', net_weight: 'net ağırlık', gross_weight: 'brüt ağırlık', quantity: 'miktar' })[p.field]}: faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
-        declared_vs_lines: (p, f, L) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} beyan edilen ${L[p.field].toLocaleLowerCase('tr-TR')} (${f(p.declared)}) satır toplamıyla (${f(p.lines)}) uyuşmuyor.`,
+        declared_vs_lines: (p, f, L) => `${p.doc === 'invoice' ? 'Faturada' : 'Çeki listesinde'} beyan edilen ${L[p.field].toLocaleLowerCase('tr-TR')} (${f(p.declared)}) satır toplamıyla (${f(p.lines)}) uyuşmuyor.`,
         total_not_found: (p, f, L) => p.doc === 'either'
           ? `${L[p.field]}: iki belgede de bulunamadı, kontrol edilmedi.`
           : `${L[p.field]}: ${p.doc === 'invoice' ? 'faturada' : 'çeki listesinde'} bulunamadı, kontrol edilmedi.`,
@@ -244,11 +295,11 @@
         },
         charge_line: (p) => `"${p.label}" bir masraf ya da hizmet satırı gibi görünüyor; çeki listesinde aranmadı.`,
         units_differ: (p) => `"${p.label}": birimler farklı (${p.aUnit} ve ${p.bUnit}), elle kontrol edin.`,
-        reference_mismatch: (p) => `${p.field === 'invoice_number' ? 'Fatura numarası' : p.field === 'purchase_order' ? 'Satın alma siparişi' : 'AWB / B/L numarası'} faturada "${p.a}", çeki listesinde "${p.b}".`,
+        reference_mismatch: (p) => `${REFS_TR[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         amount_arithmetic: (p, f) => p.check === 'lines'
-          ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} satır tutarları ${f(p.a)}, ancak ara toplam ${f(p.b)}.`
-          : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ara toplamı, navlun ve sigorta ${f(p.a)}, ancak belge toplamı ${f(p.b)}.`,
-        mixed_unit_price: (p) => `"${p.label}" kaleminin ${p.doc === 'invoice' ? 'faturada' : 'çeki listesinde'} birden fazla satırında birim fiyat farklı; ilk satırdaki fiyat kullanıldı.`,
+          ? `${p.doc === 'invoice' ? 'Faturadaki' : 'Çeki listesindeki'} satır tutarlarının toplamı ${f(p.a)}, ancak ara toplam ${f(p.b)} yazıyor.`
+          : `${p.doc === 'invoice' ? 'Faturada' : 'Çeki listesinde'} ara toplam, navlun ve sigorta toplamı ${f(p.a)}, ancak belge toplamı ${f(p.b)} yazıyor.`,
+        mixed_unit_price: (p) => `"${p.label}" kaleminin ${p.doc === 'invoice' ? 'faturadaki' : 'çeki listesindeki'} birden fazla satırında birim fiyat farklı; ilk satırdaki fiyat kullanıldı.`,
         mixed_hs_code: (p) => `"${p.label}" ${p.doc === 'invoice' ? 'faturanın' : 'çeki listesinin'} birkaç satırında farklı GTİP ile yazılmış: ${p.values.join(', ')}.`,
         mixed_origin: (p) => `"${p.label}" ${p.doc === 'invoice' ? 'faturanın' : 'çeki listesinin'} birkaç satırında farklı menşe ile yazılmış: ${p.values.join(', ')}.`,
         ambiguous_number: (p) => `${p.doc === 'invoice' ? 'Faturadaki' : 'Çeki listesindeki'} 1.234 gibi sayılar belirsiz; 1.234 olarak okundu. Bu doğru değilse ondalık biçimini değiştirin.`,
@@ -264,7 +315,12 @@
         party_roles_differ: (p) => `Faturada ${DETAILS_TR[p.aRole].toLocaleLowerCase('tr-TR')} "${p.a}", çeki listesinde ${DETAILS_TR[p.bRole].toLocaleLowerCase('tr-TR')} "${p.b}". Bunlar iki ayrı firma olabilir, bu yüzden karşılaştırılmadı.`,
         mixed_currency: (p) => `${p.doc === 'invoice' ? 'Faturada' : 'Çeki listesinde'} birden fazla para birimi var: ${p.values.join(', ')}.`
       },
-      details: { buyer: 'Alıcı', consignee: 'Gönderilen', delivery_term: 'Teslim', currency: 'Para birimi', invoice_number: 'Fatura no', purchase_order: 'Sipariş no', transport_reference: 'AWB / B/L' },
+      details: {
+        buyer: 'Alıcı', consignee: 'Gönderilen', seller: 'Satıcı', shipper: 'Gönderici', exporter: 'İhracatçı',
+        delivery_term: 'Teslim', port_of_loading: 'Yükleme limanı', port_of_discharge: 'Tahliye limanı',
+        currency: 'Para birimi', invoice_number: 'Fatura no', purchase_order: 'Sipariş no', transport_reference: 'AWB / B/L',
+        lc_number: 'Akreditif no', contract_number: 'Sözleşme no'
+      },
       short: {
         missing_on_invoice: (p, f, L, name) => [`${name} faturada yok`, `Çeki listesinde: ${p.label}`],
         missing_on_packing: (p, f, L, name) => [`${name} çeki listesinde yok`, `Faturada: ${p.label}`],
@@ -272,7 +328,7 @@
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'GTİP kodu' : lowTR(L[p.field])} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} ${f(p.value)}`, p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'],
         math: (p, f, L, name) => [`${name}: tutar tutmuyor`, `Fatura: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, yazan ${f(p.amount)}`],
-        net_gt_gross: (p, f, L, name) => [`${name}: neti brütünden ağır`, `Çeki listesi: net ${f(p.net)}, brüt ${f(p.gross)}`],
+        net_gt_gross: (p, f, L, name) => [name ? `${name}: neti brütünden ağır` : 'Net ağırlık brütten ağır', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)}, brüt ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: GTİP kodu kısa`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: GTİP kodunun uzunluğu alışılmadık`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         declared_total_mismatch: (p, f, L) => [`Toplam ${lowTR(L[p.field])} farklı`, `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],
@@ -282,7 +338,7 @@
         mixed_origin: (p, f, L, name) => [`${name}: birden fazla menşe`, p.values.join(', ')],
         ambiguous_number: (p) => ['1.234 gibi sayılar iki türlü okunabilir', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: 1.234 olarak okundu, yanlışsa ondalık biçimini seçin`],
         units_differ: (p, f, L, name) => [`${name}: birim farklı`, `Fatura ${p.aUnit}, çeki listesi ${p.bUnit}`],
-        reference_mismatch: (p) => [`${p.field === 'invoice_number' ? 'Fatura numarası' : p.field === 'purchase_order' ? 'Sipariş numarası' : 'AWB / B/L numarası'} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
+        reference_mismatch: (p) => [`${p.field === 'purchase_order' ? 'Sipariş numarası' : REFS_TR[p.field]} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
         amount_arithmetic: (p, f) => [p.check === 'lines' ? 'Tutarlar ara toplamı tutmuyor' : 'Ara toplam ve masraflar toplamı tutmuyor', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: hesaplanan ${f(p.a)}, yazan ${f(p.b)}`],
         possible_match: (p) => ['Aynı ürün, farklı yazım mı?', `Fatura "${p.a}", çeki listesi "${p.b}"`],
         carton_overlap: (p) => [`${p.cartons} numaralı koli iki kez geçiyor`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.a} (${p.aRange}) ve ${p.b} (${p.bRange})`],
@@ -301,8 +357,13 @@
           math: () => 'Lütfen tutarı ve fatura toplamını düzeltin.', net_gt_gross: () => 'Lütfen iki ağırlığı da kontrol edip düzeltin.',
           carton_overlap: () => 'Lütfen koli numaralarını düzeltin ya da bunun karışık koli olduğunu teyit edin.', carton_gap: () => 'Eksik koli mi var, numara mı yanlış? Teyit eder misiniz?',
           units_differ: () => 'Lütfen iki belgede de aynı birimi kullanın.', hs_short: () => 'Lütfen GTİP kodunun tamamını gönderin.',
-          mixed_unit_price: () => 'Birim fiyatları teyit eder misiniz?', mixed_currency: () => 'Faturanın para birimini teyit eder misiniz?',
+          mixed_unit_price: () => 'Birim fiyatları teyit eder misiniz?',
+          mixed_currency: (p) => p && p.doc === 'packing' ? 'Çeki listesinin para birimini teyit eder misiniz?' : 'Faturanın para birimini teyit eder misiniz?',
           other: () => 'Lütfen kontrol edip düzeltin.'
+        },
+        fact: {
+          mixed_unit_price: (p) => `"${p.label}" kaleminin ${p.doc === 'packing' ? 'çeki listesindeki' : 'faturadaki'} birden fazla satırında farklı birim fiyatlar yazılmış.`,
+          units_differ: (p) => `"${p.label}": birimler farklı (${p.aUnit} ve ${p.bUnit}).`
         }
       }
     }

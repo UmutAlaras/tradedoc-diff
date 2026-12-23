@@ -152,7 +152,7 @@
   }
 
   function colIndex(ref) {
-    const letters = ref.replace(/[0-9]/g, '');
+    const letters = ref.replace(/[0-9]/g, '').toUpperCase();
     let n = 0;
     for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
     return n - 1;
@@ -169,38 +169,218 @@
     };
   }
 
-  async function readXlsx(arrayBuffer, selection) {
-    const files = await unzip(arrayBuffer, (n) =>
-      n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+  const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  function decodeXml(text) {
+    if (!text.includes('&')) return text;
+    return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, ent) => {
+      if (ent[0] !== '#') return XML_ENTITIES[ent];
+      const code = ent[1] === 'x' ? parseInt(ent.slice(2), 16) : parseInt(ent.slice(1), 10);
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    });
+  }
+  const localName = (name) => {
+    const colon = name.indexOf(':');
+    return colon >= 0 ? name.slice(colon + 1) : name;
+  };
+
+  // Minimal strict XML parser so .xlsx reading works identically in browsers and Node.
+  function parseXml(xml, label) {
+    const fail = (reason) => new Error(`Invalid XML in ${label || 'workbook'}: ${reason}`);
+    if (typeof xml !== 'string') throw fail('empty content.');
+    const s = xml.charCodeAt(0) === 0xfeff ? xml.slice(1) : xml;
+    const len = s.length, stack = [];
+    let root = null, i = 0;
+    while (i < len) {
+      const lt = s.indexOf('<', i);
+      if (lt < 0) {
+        if (s.slice(i).trim()) throw fail('unexpected text outside root element.');
+        break;
+      }
+      if (lt > i) {
+        const text = s.slice(i, lt);
+        if (stack.length) stack[stack.length - 1].children.push(decodeXml(text));
+        else if (text.trim()) throw fail('unexpected text outside root element.');
+      }
+      if (s.startsWith('<!--', lt)) {
+        const end = s.indexOf('-->', lt + 4);
+        if (end < 0) throw fail('unclosed comment.');
+        i = end + 3;
+        continue;
+      }
+      if (s.startsWith('<![CDATA[', lt)) {
+        const end = s.indexOf(']]>', lt + 9);
+        if (end < 0 || !stack.length) throw fail('invalid CDATA section.');
+        stack[stack.length - 1].children.push(s.slice(lt + 9, end));
+        i = end + 3;
+        continue;
+      }
+      if (s.startsWith('<?', lt)) {
+        const end = s.indexOf('?>', lt + 2);
+        if (end < 0) throw fail('unclosed processing instruction.');
+        i = end + 2;
+        continue;
+      }
+      if (s.startsWith('<!', lt)) throw fail('unsupported XML declaration.');
+      if (s[lt + 1] === '/') {
+        const gt = s.indexOf('>', lt + 2);
+        if (gt < 0) throw fail('unclosed closing tag.');
+        const closeName = s.slice(lt + 2, gt).replace(/\s+$/, '');
+        const top = stack.pop();
+        if (!top || top.rawName !== closeName) throw fail(`mismatched closing tag </${closeName}>.`);
+        i = gt + 1;
+        continue;
+      }
+      let p = lt + 1;
+      while (p < len && !/[\s/>]/.test(s[p])) p++;
+      const rawName = s.slice(lt + 1, p);
+      if (!rawName || !/^[A-Za-z_][\w:.-]*$/.test(rawName)) throw fail('invalid tag name.');
+      const attrs = Object.create(null);
+      let selfClosing = false;
+      while (true) {
+        while (p < len && /\s/.test(s[p])) p++;
+        if (p >= len) throw fail(`unclosed tag <${rawName}>.`);
+        if (s[p] === '>') { p++; break; }
+        if (s[p] === '/' && s[p + 1] === '>') { selfClosing = true; p += 2; break; }
+        const aStart = p;
+        while (p < len && !/[\s=/>]/.test(s[p])) p++;
+        const aName = s.slice(aStart, p);
+        if (!aName) throw fail(`invalid attribute in <${rawName}>.`);
+        while (p < len && /\s/.test(s[p])) p++;
+        if (s[p] !== '=') throw fail(`missing "=" for attribute ${aName}.`);
+        p++;
+        while (p < len && /\s/.test(s[p])) p++;
+        const quote = s[p];
+        if (quote !== '"' && quote !== "'") throw fail(`unquoted attribute ${aName}.`);
+        p++;
+        const vEnd = s.indexOf(quote, p);
+        if (vEnd < 0) throw fail(`unclosed attribute ${aName}.`);
+        const rawVal = s.slice(p, vEnd);
+        if (rawVal.includes('<')) throw fail(`invalid attribute value for ${aName}.`);
+        const aVal = decodeXml(rawVal);
+        attrs[aName] = aVal;
+        const local = localName(aName);
+        if (local !== aName && !(local in attrs)) attrs[local] = aVal;
+        p = vEnd + 1;
+      }
+      const node = { rawName, tag: localName(rawName), attrs, children: [] };
+      if (stack.length) stack[stack.length - 1].children.push(node);
+      else {
+        if (root) throw fail('multiple root elements.');
+        root = node;
+      }
+      if (!selfClosing) stack.push(node);
+      i = p;
+    }
+    if (stack.length) throw fail(`unclosed tag <${stack[stack.length - 1].rawName}>.`);
+    if (!root) throw fail('missing root element.');
+    return root;
+  }
+
+  const child = (node, tag) => node.children.find((c) => typeof c !== 'string' && c.tag === tag) || null;
+  const children = (node, tag) => node.children.filter((c) => typeof c !== 'string' && (!tag || c.tag === tag));
+  function textOf(node) {
+    let out = '';
+    for (const c of node.children) out += typeof c === 'string' ? c : textOf(c);
+    return out;
+  }
+  function richTextOf(node) {
+    let out = '';
+    for (const c of node.children) {
+      if (typeof c === 'string' || c.tag === 'rPh') continue; // skip phonetic ruby text
+      out += c.tag === 't' ? textOf(c) : richTextOf(c);
+    }
+    return out;
+  }
+
+  const BUILTIN_PERCENT = new Set([9, 10]);
+  const BUILTIN_DATE = new Set([14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+  function formatKind(numFmtId, customFormats) {
+    const code = customFormats.get(numFmtId);
+    if (code != null) {
+      const clean = code.split(';')[0]
+        .replace(/\\./g, '')
+        .replace(/"[^"]*"/g, '')
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/[_*]./g, '');
+      if (clean.includes('%')) return 'percent';
+      if (/[yd]|mmm/i.test(clean)) return 'date';
+      return null;
+    }
+    if (BUILTIN_PERCENT.has(numFmtId)) return 'percent';
+    if (BUILTIN_DATE.has(numFmtId)) return 'date';
+    return null;
+  }
+  function parseStyleKinds(styles) {
+    if (!styles) return [];
+    if (styles.tag !== 'styleSheet') throw new Error('Invalid styles XML in this .xlsx file.');
+    const customFormats = new Map();
+    const numFmts = child(styles, 'numFmts');
+    if (numFmts) {
+      for (const nf of children(numFmts, 'numFmt')) {
+        const id = parseInt(nf.attrs.numFmtId, 10);
+        if (!isNaN(id) && nf.attrs.formatCode != null) customFormats.set(id, nf.attrs.formatCode);
+      }
+    }
+    const cellXfs = child(styles, 'cellXfs');
+    if (!cellXfs) return [];
+    return children(cellXfs, 'xf').map((xf) => {
+      const id = parseInt(xf.attrs.numFmtId, 10);
+      return isNaN(id) ? null : formatKind(id, customFormats);
+    });
+  }
+  function excelDateToIso(serial, date1904) {
+    if (!Number.isFinite(serial) || serial < (date1904 ? 0 : 1) || serial >= 2958466) return null;
+    const days = Math.floor(serial + 1e-9);
+    const base = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, days < 60 ? 31 : 30);
+    const d = new Date(base + days * 86400000);
+    return `${String(d.getUTCFullYear()).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  // Pure XML-entries reader (strings or Uint8Arrays), testable directly in Node.
+  function readXlsxFiles(files, selection) {
     const dec = new TextDecoder();
-    const parse = (name) => files[name] ? new DOMParser().parseFromString(dec.decode(files[name]), 'application/xml') : null;
+    const parse = (name) => {
+      const raw = files[name];
+      if (raw == null) return null;
+      return parseXml(typeof raw === 'string' ? raw : dec.decode(raw), name);
+    };
 
     const sheets = [];
     const wb = parse('xl/workbook.xml'), rels = parse('xl/_rels/workbook.xml.rels');
+    let date1904 = false;
+    if (wb) {
+      if (wb.tag !== 'workbook') throw new Error('Invalid workbook XML in this .xlsx file.');
+      const wbPr = child(wb, 'workbookPr');
+      date1904 = !!(wbPr && isHiddenRow(wbPr.attrs.date1904));
+    }
+    if (rels && rels.tag !== 'Relationships') throw new Error('Invalid workbook relationships XML in this .xlsx file.');
     if (wb && rels) {
-      const relationships = Array.from(rels.getElementsByTagName('Relationship'));
-      for (const sheet of wb.getElementsByTagName('sheet')) {
-        const rid = sheet.getAttribute('r:id') || sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-        const relationship = relationships.find((r) => r.getAttribute('Id') === rid);
-        const target = relationship && relationship.getAttribute('Target');
+      const relationships = children(rels, 'Relationship');
+      const sheetsNode = child(wb, 'sheets');
+      if (!sheetsNode) throw new Error('Workbook XML is missing sheets.');
+      for (const sheet of children(sheetsNode, 'sheet')) {
+        const rid = sheet.attrs['r:id'] || sheet.attrs.id;
+        const relationship = relationships.find((r) => r.attrs.Id === rid);
+        const target = relationship && relationship.attrs.Target;
         let path = null;
         if (target) {
+          const norm = target.replace(/\\/g, '/');
           const parts = [];
-          for (const part of (target.startsWith('/') ? target.slice(1) : 'xl/' + target).split('/')) {
+          for (const part of (norm.startsWith('/') ? norm.slice(1) : 'xl/' + norm).split('/')) {
             if (part === '..') parts.pop();
             else if (part && part !== '.') parts.push(part);
           }
           path = parts.join('/');
         }
         sheets.push({
-          name: sheet.getAttribute('name'),
-          visible: !['hidden', 'veryHidden'].includes(sheet.getAttribute('state')),
+          name: sheet.attrs.name || '',
+          visible: !['hidden', 'veryHidden'].includes(sheet.attrs.state),
           path
         });
       }
     }
     if (!sheets.length) {
-      for (const path of Object.keys(files).filter((n) => n.startsWith('xl/worksheets/')).sort())
+      for (const path of Object.keys(files).filter((n) => /^xl\/worksheets\/[^/]+\.xml$/i.test(n)).sort())
         sheets.push({ name: path.split('/').pop(), visible: true, path });
     }
     let sheetIndex = typeof selection === 'number' ? selection
@@ -211,46 +391,77 @@
     const sheetPath = sheets[sheetIndex] && sheets[sheetIndex].path;
     if (!sheetPath) throw new Error('No worksheet found in this file.');
 
+    const styleKinds = parseStyleKinds(parse('xl/styles.xml'));
     const strings = [];
     const ss = parse('xl/sharedStrings.xml');
-    if (ss) for (const si of ss.getElementsByTagName('si')) {
-      let t = '';
-      for (const node of si.getElementsByTagName('t')) t += node.textContent;
-      strings.push(t);
+    if (ss) {
+      if (ss.tag !== 'sst') throw new Error('Invalid shared strings XML in this .xlsx file.');
+      for (const si of children(ss, 'si')) strings.push(richTextOf(si));
     }
 
     const sheet = parse(sheetPath);
+    if (!sheet) throw new Error(`Worksheet XML is missing: ${sheetPath}`);
+    const sheetData = child(sheet, 'sheetData');
+    if (sheet.tag !== 'worksheet' || !sheetData) throw new Error('Worksheet XML is missing sheetData.');
+
     const rows = [];
-    let hiddenRows = 0;
-    for (const r of sheet.getElementsByTagName('row')) {
-      const idx = parseInt(r.getAttribute('r'), 10) - 1;
-      if (isHiddenRow(r.getAttribute('hidden'))) {
-        rows[isNaN(idx) ? rows.length : idx] = [];
+    let hiddenRows = 0, unreadableCells = 0;
+    for (const r of children(sheetData, 'row')) {
+      const idx = parseInt(r.attrs.r, 10) - 1;
+      const rowPos = idx >= 0 ? idx : rows.length;
+      if (isHiddenRow(r.attrs.hidden)) {
+        rows[rowPos] = [];
         hiddenRows++;
         continue;
       }
       const row = [];
-      for (const c of r.getElementsByTagName('c')) {
-        const ref = c.getAttribute('r');
+      for (const c of children(r, 'c')) {
+        const ref = c.attrs.r;
         const col = ref ? colIndex(ref) : row.length;
-        const type = c.getAttribute('t');
-        const v = c.getElementsByTagName('v')[0];
+        const type = c.attrs.t;
+        const f = child(c, 'f'), v = child(c, 'v');
+        const raw = v ? textOf(v) : '';
         let val = '';
-        if (type === 's') val = v ? strings[parseInt(v.textContent, 10)] : '';
-        else if (type === 'inlineStr') { const t = c.getElementsByTagName('t')[0]; val = t ? t.textContent : ''; }
-        else if (type === 'b') val = v ? (v.textContent === '1') : '';
-        else if (v) { const n = Number(v.textContent); val = (type === 'str' || isNaN(n)) ? v.textContent : n; }
+        if (type === 'e') {
+          unreadableCells++;
+        } else if (f && (!v || (type !== 'str' && raw.trim() === ''))) {
+          unreadableCells++;
+        } else if (type === 's') {
+          if (!ss) throw new Error('Shared strings XML is missing from this .xlsx file.');
+          const sIdx = v ? parseInt(raw, 10) : NaN;
+          val = Number.isInteger(sIdx) && sIdx >= 0 && sIdx < strings.length ? strings[sIdx] : '';
+        } else if (type === 'inlineStr') {
+          const is = child(c, 'is');
+          val = is ? richTextOf(is) : richTextOf(c);
+        } else if (type === 'b') {
+          val = v ? (raw.trim() === '1' || raw.trim().toLowerCase() === 'true') : '';
+        } else if (type === 'str' || type === 'd') {
+          val = v ? raw : '';
+        } else if (v && raw.trim() !== '') {
+          const n = Number(raw);
+          if (isNaN(n)) {
+            val = raw;
+          } else {
+            const styleIdx = c.attrs.s != null ? parseInt(c.attrs.s, 10) : -1;
+            const kind = styleIdx >= 0 ? styleKinds[styleIdx] : null;
+            if (kind === 'date') val = excelDateToIso(n, date1904) ?? n;
+            else if (kind === 'percent') val = `${Number((n * 100).toPrecision(12))}%`;
+            else val = n;
+          }
+        }
         row[col] = val;
       }
       for (let i = 0; i < row.length; i++) if (row[i] === undefined) row[i] = '';
-      rows[isNaN(idx) ? rows.length : idx] = row;
+      rows[rowPos] = row;
     }
     for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
-    const merges = Array.from(sheet.getElementsByTagName('mergeCell'))
-      .map((cell) => mergeRange(cell.getAttribute('ref') || ''))
-      .filter(Boolean);
+    const mergeCells = child(sheet, 'mergeCells');
+    const merges = mergeCells
+      ? children(mergeCells, 'mergeCell').map((cell) => mergeRange(cell.attrs.ref || '')).filter(Boolean)
+      : [];
     Object.defineProperty(rows, 'hiddenRows', { value: hiddenRows });
     Object.defineProperties(rows, {
+      unreadableCells: { value: unreadableCells },
       merges: { value: merges },
       sheetNames: { value: sheets.map((sheet) => sheet.name) },
       sheetVisibility: { value: sheets.map((sheet) => sheet.visible) },
@@ -259,6 +470,12 @@
     return rows;
   }
 
-  root.TradeDocXlsx = { readXlsx, formatReportXlsx, MAX_ENTRY_SIZE, isEntrySizeAllowed, isHiddenRow };
+  async function readXlsx(arrayBuffer, selection) {
+    const files = await unzip(arrayBuffer, (n) =>
+      n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n === 'xl/styles.xml' || /^xl\/worksheets\/[^/]+\.xml$/i.test(n));
+    return readXlsxFiles(files, selection);
+  }
+
+  root.TradeDocXlsx = { readXlsx, readXlsxFiles, formatReportXlsx, MAX_ENTRY_SIZE, isEntrySizeAllowed, isHiddenRow };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocXlsx;
 })(globalThis);

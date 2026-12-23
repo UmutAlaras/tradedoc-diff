@@ -33,7 +33,7 @@
     for (const issue of result.issues) {
       const choice = decisions.get(issueId(issue)), type = kind(issue), p = issue.params;
       if (choice === 'skip' || type === 'reading') continue;
-      let fact = ((L.messages && L.messages[issue.code]) || C.MESSAGES_EN[issue.code])(p, num, fields);
+      let fact = ((t.fact && t.fact[issue.code]) || (L.messages && L.messages[issue.code]) || C.MESSAGES_EN[issue.code])(p, num, fields);
       const name = p.row != null && nameOf ? nameOf(issue) : '';
       if (name) fact = fact.replace(':', ` (${name}):`);
       let ask;

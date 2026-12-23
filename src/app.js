@@ -20,7 +20,15 @@
   let pagesBig = false;         // PDF pages enlarged, both sides together
   let errorState = null;        // { key, args } so the message can be redrawn in another language
   let lang = I.pick();
-  let mailLang = 'en', mailWritten = null;
+  let mailLang = 'en', mailWritten = null, pendingMailText = null;
+  const loadSeq = { invoice: 0, packing: 0 };
+  let printState = null;
+  const hasDecisions = () => decisions.size > 0 || Object.keys(sameItems).length > 0;
+  function announce(text) {
+    const el = $('live-status');
+    el.textContent = '';
+    if (text) requestAnimationFrame(() => { el.textContent = text; });
+  }
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -74,14 +82,20 @@
       $('papers').classList.remove('play'); void $('papers').offsetWidth; $('papers').classList.add('play');
       $('verdict-title').focus({ preventScroll: true });
     } else if (id === 'mail') $('mail-title').focus({ preventScroll: true });
+    else if (id === 'start') $('start-title').focus({ preventScroll: true });
   }
   addEventListener('popstate', (e) => show((e.state && e.state.screen) || 'start', true));
   $('home').addEventListener('click', () => show('start'));
   $('to-result').addEventListener('click', () => show('result'));
   $('to-mail').addEventListener('click', () => show('mail'));
   $('from-mail').addEventListener('click', () => show('result'));
-  $('again').addEventListener('click', () => {
-    SIDES.forEach(resetDoc);
+  function hideConfirmAgain() {
+    $('confirm-again').hidden = true;
+    $('again').setAttribute('aria-expanded', 'false');
+  }
+  function doNewCheck() {
+    SIDES.forEach((w) => { ++loadSeq[w]; resetDoc(w); });
+    hideConfirmAgain();
     forgetDecisions();
     clearResults();
     hideError();
@@ -89,6 +103,17 @@
     toggleSettings(false);
     show('start');
     $('drop-invoice').focus();
+  }
+  $('again').addEventListener('click', () => {
+    if (!hasDecisions()) { doNewCheck(); return; }
+    $('confirm-again').hidden = false;
+    $('again').setAttribute('aria-expanded', 'true');
+    $('confirm-again-no').focus();
+  });
+  $('confirm-again-yes').addEventListener('click', doNewCheck);
+  $('confirm-again-no').addEventListener('click', () => { hideConfirmAgain(); $('again').focus(); });
+  $('confirm-again').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); hideConfirmAgain(); $('again').focus(); }
   });
   function toggleSettings(open) {
     $('settings').hidden = !open;
@@ -159,10 +184,20 @@
   // Only text PDFs work: the words and their positions are turned back into table rows (src/pdf.js).
   let pdfjs = null;
   function loadPdfJs() {
+    if (typeof location !== 'undefined' && location.protocol === 'file:') {
+      const err = new Error('The PDF reader cannot run from file://.');
+      err.code = 'pdf_file_protocol';
+      return Promise.reject(err);
+    }
     if (!pdfjs) pdfjs = import(new URL('vendor/pdfjs/pdf.min.mjs', document.baseURI).href).then((m) => {
       m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
       return m;
-    }).catch((e) => { pdfjs = null; throw new Error('The PDF reader could not be loaded.'); });
+    }).catch(() => {
+      pdfjs = null;
+      const err = new Error('The PDF reader could not be loaded.');
+      if (typeof location !== 'undefined' && location.protocol === 'file:') err.code = 'pdf_file_protocol';
+      throw err;
+    });
     return pdfjs;
   }
   async function readPdf(buf) {
@@ -184,8 +219,10 @@
       }
       for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i), tc = await page.getTextContent(), { width, height, transform } = page.getViewport({ scale: 1 });
-        pages.push(P.wordsFromTextContent(tc.items));
-        views.push({ width, height, transform });
+        const view = { width, height, transform }, words = P.wordsFromTextContent(tc.items, view);
+        if (words._turned) view.turned = true;
+        pages.push(words);
+        views.push(view);
       }
     } finally { task.destroy(); }
     return Object.assign(P.pagesToRows(pages), { views });
@@ -266,7 +303,7 @@
     delete page.canvas.dataset.painted;
   }
 
-  function forgetDecisions() { sameItems = {}; decisions.clear(); current = 0; mailWritten = null; }
+  function forgetDecisions() { sameItems = {}; decisions.clear(); current = 0; mailWritten = null; pendingMailText = null; $('mail-conflict').hidden = true; }
 
   function resetDoc(which) {
     closePdf(docs[which]);
@@ -285,12 +322,39 @@
       $('drop-' + which).classList.toggle('loaded', !!doc);
       $('do-' + which).textContent = doc ? '✓ ' + doc.name : t['drop_' + which];
       $('kind-' + which).textContent = !doc ? t.drop_kind
-        : [doc.lines == null ? '' : t.file_read(doc.lines), doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', t.drop_other].filter(Boolean).join(' · ');
+        : [doc.lines == null ? '' : t.file_read(doc.lines), doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', doc.rows.unreadableCells ? t.unreadable_cells(doc.rows.unreadableCells) : '', t.drop_other].filter(Boolean).join(' · ');
     }
   }
 
   function sameFile(a, b) {
     return !!a && !!b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+  }
+
+  function sameRows(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let r = 0; r < a.length; r++) {
+      const ra = a[r] || [], rb = b[r] || [];
+      if (ra.length !== rb.length) return false;
+      for (let c = 0; c < ra.length; c++) {
+        if (String(ra[c] == null ? '' : ra[c]) !== String(rb[c] == null ? '' : rb[c])) return false;
+      }
+    }
+    return true;
+  }
+
+  function isSameSheet() {
+    const { invoice, packing } = docs;
+    return !!(invoice && packing && invoice.sheetNames && packing.sheetNames
+      && sameFile(invoice.file, packing.file) && invoice.sheetIndex === packing.sheetIndex);
+  }
+
+  function isSameDocument() {
+    const { invoice, packing } = docs;
+    if (!invoice || !packing) return false;
+    const differentSheets = invoice.sheetNames && packing.sheetNames
+      && sameFile(invoice.file, packing.file) && invoice.sheetIndex !== packing.sheetIndex;
+    if (differentSheets) return false;
+    return isSameSheet() || sameRows(invoice.rows, packing.rows);
   }
 
   function renderSheetControls() {
@@ -305,10 +369,9 @@
   }
 
   function refreshSameSheetWarning() {
-    const { invoice, packing } = docs, warning = $('same-sheet-warning');
-    warning.hidden = !(invoice && packing && invoice.sheetNames && packing.sheetNames
-      && sameFile(invoice.file, packing.file) && invoice.sheetIndex === packing.sheetIndex);
-    warning.textContent = T().same_sheet_warning;
+    const warning = $('same-sheet-warning'), same = isSameDocument();
+    warning.hidden = !same;
+    if (same) warning.textContent = isSameSheet() ? T().same_sheet_warning : T().same_doc_warning;
   }
 
   function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false, sheet) {
@@ -334,6 +397,9 @@
   }
 
   async function handleFile(which, file, requestedSheet, manualSheet = false) {
+    const reqId = ++loadSeq[which];
+    const stale = () => reqId !== loadSeq[which];
+    hideConfirmAgain();
     resetDoc(which);
     clearResults();
     renderMapping();
@@ -344,25 +410,34 @@
         return;
       }
       let data = await readFile(file, requestedSheet);
+      if (stale()) return;
       if (data.sheetNames && requestedSheet === undefined) {
         const other = docs[which === 'invoice' ? 'packing' : 'invoice'];
         const index = C.pickDefaultSheet(data.sheetNames, data.sheetVisibility, which, sameFile(file, other && other.file));
-        if (index !== data.sheetIndex) data = await readFile(file, index);
+        if (index !== data.sheetIndex) {
+          data = await readFile(file, index);
+          if (stale()) return;
+        }
       }
       if (which === 'invoice' && data.sheetNames && docs.packing && sameFile(file, docs.packing.file) && !docs.packing.manualSheet) {
         const index = C.pickDefaultSheet(docs.packing.sheetNames, docs.packing.sheetVisibility, 'packing', true);
         if (index !== docs.packing.sheetIndex) {
+          const packReqId = loadSeq.packing;
           const packingRows = await readFile(docs.packing.file, index);
+          if (stale() || packReqId !== loadSeq.packing) return;
           setDoc('packing', docs.packing.name, packingRows, undefined, packingRows.hiddenRows || 0, docs.packing.file);
         }
       }
+      if (stale()) return;
       if (Array.isArray(data)) setDoc(which, file.name, data, undefined, data.hiddenRows || 0, file, manualSheet);
       else setDoc(which, file.name, data.rows, data.refs, 0, file, manualSheet, data);
     } catch (e) {
+      if (stale()) return;
       clearResults();
       if (e && e.code === 'pdf_no_text') showError('err_pdf_scanned', [file.name]);
       else if (e && e.code === 'pdf_password') showError('err_pdf_password', [file.name]);
       else if (e && e.code === 'pdf_too_many_pages') showError('err_pdf_pages', [file.name]);
+      else if (e && e.code === 'pdf_file_protocol') showError('err_pdf_file_protocol');
       else if (e && e.code === 'xlsx_entry_too_large') showError('err_xlsx_entry_large', [file.name]);
       else showError('err_read', [file.name, e.message]);
     }
@@ -394,6 +469,8 @@
   for (const type of ['dragover', 'drop']) addEventListener(type, (e) => e.preventDefault());
 
   $('load-sample').addEventListener('click', () => {
+    SIDES.forEach((w) => ++loadSeq[w]);
+    hideConfirmAgain();
     const s = globalThis.TradeDocSamples;
     clearResults(); C.clearDocument(docs, 'packing');
     setDoc('invoice', s.invoice.name, C.parseCSV(s.invoice.text));
@@ -424,10 +501,14 @@
     return new File([bytes], sample.name, { type: 'application/pdf' });
   }
   $('load-sample-pdf').addEventListener('click', async () => {
+    const seq = { invoice: ++loadSeq.invoice, packing: ++loadSeq.packing };
+    hideConfirmAgain();
     try {
       const samples = await loadSamplePdfs();
+      if (seq.invoice !== loadSeq.invoice || seq.packing !== loadSeq.packing) return;
       await Promise.all(SIDES.map((which) => handleFile(which, samplePdfFile(samples[which]))));
     } catch (e) {
+      if (seq.invoice !== loadSeq.invoice || seq.packing !== loadSeq.packing) return;
       showError('err_sample_pdf_load');
     }
   });
@@ -506,14 +587,15 @@
 
   // ---------- 2. result ----------
   function render() {
-    const t = T(), r = lastResult, state = C.summaryState(r);
+    const t = T(), r = lastResult, state = C.summaryState(r), warnSame = isSameDocument() && state.state !== 'issues';
     current = Math.min(current, Math.max(0, r.issues.length - 1));
     drawVerdict();
-    $('verdict-why').textContent = r.explanation ? t.explain(r.explanation, num).replace(/(\w)-(?=\w)/g, '$1\u2011') /* keep item numbers on one line */ : state.state === 'clean' ? t.clean_hint : '';
+    $('verdict-why').textContent = warnSame ? t.same_doc_hint : r.explanation ? t.explain(r.explanation, num).replace(/(\w)-(?=\w)/g, '$1\u2011') /* keep item numbers on one line */ : state.state === 'clean' ? t.clean_hint : '';
     const errors = r.issues.filter((i) => i.severity === 'error').length, warnings = r.issues.length - errors;
     $('verdict-count').textContent = [errors ? t.errors(errors) : '', warnings ? t.warnings(warnings) : '', t.compared(r.pairs.length), state.notices ? t.notes(state.notices) : ''].filter(Boolean).join(' · ');
     $('to-mail').hidden = !r.issues.length;
     $('keys').hidden = r.issues.length < 2;
+    $('back-to-list').hidden = !r.issues.length;
 
     const notes = r.notices || [];
     $('notes').hidden = !notes.length;
@@ -525,6 +607,10 @@
     $$('[data-undo]').forEach((b) => b.addEventListener('click', () => {
       delete sameItems[r.answered[b.dataset.undo].id];
       rerun();
+      if (screen === 'result') {
+        const target = (lastResult.issues.length && $('list').querySelector('[aria-current]')) || $('verdict-title');
+        target.focus();
+      }
     }));
 
     SIDES.forEach(drawPaper);
@@ -534,10 +620,12 @@
 
   function drawVerdict() {
     const t = T(), r = lastResult, open = r.issues.filter((i) => !choiceOf(i)).length;
-    const state = C.summaryState(r);
-    $('verdict-title').textContent = state.state === 'clean' ? t.no_diff
-      : state.state === 'incomplete' ? t.no_diff_partial
-        : open ? t.not_ready(open) : t.all_decided;
+    const state = C.summaryState(r), warnSame = isSameDocument() && state.state !== 'issues';
+    $('verdict-title').classList.toggle('verdict-warn', warnSame);
+    $('verdict-title').textContent = warnSame ? t.same_doc_title
+      : state.state === 'clean' ? t.no_diff
+        : state.state === 'incomplete' ? t.no_diff_partial
+          : open ? t.not_ready(open) : t.all_decided;
     $('decided').textContent = open === r.issues.length ? '' : `(${r.issues.length - open}/${r.issues.length})`;
   }
 
@@ -546,9 +634,16 @@
     $('list').innerHTML = lastResult.issues.map((issue, i) => {
       const [title, values] = shortText(issue), on = i === current, choice = choiceOf(issue), kind = M.kind(issue);
       const question = { two: t.which_right, one: t.what_to_do, match: t.same_product, reading: t.what_to_do }[kind];
-      return `<li class="${on ? 'on' : ''}${choice ? ' done' : ''}"><button type="button" class="pick" data-n="${i}"${on ? ' aria-current="true"' : ''}><span class="no">${i + 1}</span><strong>${esc(title)}</strong><span class="vals">${issue.severity === 'warning' ? '' : `<span class="sr-only">${esc(t.sev_error)}: </span>`}${esc(values)}</span></button>`
+      const docsAt = SIDES.filter((w) => issue.at.some((a) => a.doc === w));
+      const showButtons = docsAt.length === 2
+        ? `<button type="button" class="show-mark" data-show-doc="invoice">${esc(t.show_on_invoice)}</button><button type="button" class="show-mark" data-show-doc="packing">${esc(t.show_on_packing)}</button>`
+        : docsAt.length === 1
+          ? `<button type="button" class="show-mark" data-show-doc="${docsAt[0]}">${esc(t.show_mark)}</button>`
+          : '';
+      const choiceNote = choice ? `<span class="sr-only">, ${esc(t.decided[choice] || t.choice[choice])}</span>` : '';
+      return `<li class="${on ? 'on' : ''}${choice ? ' done' : ''}"><button type="button" class="pick" data-n="${i}" aria-expanded="${on}"${on ? ' aria-current="true"' : ''}><span class="no">${i + 1}</span><strong>${esc(title)}</strong><span class="vals">${issue.severity === 'warning' ? '' : `<span class="sr-only">${esc(t.sev_error)}: </span>`}${esc(values)}${choiceNote}</span></button>`
         + (on ? `<div class="choose"><p id="question">${esc(question)}</p><div role="group" aria-labelledby="question">${M.choices(issue).map((c) =>
-          `<button type="button" data-choice="${c}"${['same', 'different', 'settings'].includes(c) ? '' : ` aria-pressed="${choice === c}"`}>${esc(t.choice[c])}</button>`).join('')}</div>${issue.at.length ? `<button type="button" class="show-mark">${esc(t.show_mark)}</button>` : ''}</div>` : '') + '</li>';
+          `<button type="button" data-choice="${c}"${['same', 'different', 'settings'].includes(c) ? '' : ` aria-pressed="${choice === c}"`}>${esc(t.choice[c])}</button>`).join('')}</div>${showButtons}</div>` : '') + '</li>';
     }).join('');
   }
   $('list').addEventListener('click', (e) => {
@@ -556,11 +651,18 @@
     if (!button) return;
     if (button.dataset.n) { select(Number(button.dataset.n), true); return; }
     if (button.classList.contains('show-mark')) {
-      const mark = document.querySelector('.mk.cur') || document.querySelector('.on-row');
-      if (mark) mark.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      const doc = button.dataset.showDoc, scope = doc ? $('paper-' + doc) : document;
+      const mark = scope.querySelector('.mk.cur') || scope.querySelector('.on-row') || scope;
+      mark.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      if (doc) $('paper-' + doc).focus({ preventScroll: true });
       return;
     }
     decide(button.dataset.choice);
+  });
+  $('back-to-list').addEventListener('click', () => {
+    const target = $('list').querySelector('[aria-current]') || $('issues');
+    target.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (target.matches('button')) target.focus({ preventScroll: true });
   });
   function decide(choice) {
     const issue = lastResult.issues[current];
@@ -569,15 +671,18 @@
       sameItems[issue.ref] = choice === 'same';
       const next = current;
       rerun();
-      select(Math.min(next, lastResult.issues.length - 1), true);
+      if (lastResult.issues.length) select(Math.min(next, lastResult.issues.length - 1), true);
+      else $('verdict-title').focus();
+      announce(T().choice[choice]);
       return;
     }
-    const id = M.issueId(issue);
-    if (decisions.get(id) === choice) decisions.delete(id); else decisions.set(id, choice);
+    const id = M.issueId(issue), cleared = decisions.get(id) === choice;
+    if (cleared) decisions.delete(id); else decisions.set(id, choice);
     drawList();
     drawVerdict();
     const pressed = $('list').querySelector(`[data-choice="${choice}"]`);
     if (pressed) pressed.focus();
+    announce(cleared ? T().decision_cleared : (T().decided[choice] || T().choice[choice]));
   }
 
   const pageShown = (doc) => !!(doc.sheet && doc.sheet.views && doc.file && !doc.pageFailed && doc.view !== 'lines');
@@ -599,11 +704,16 @@
     const onPage = pageShown(doc);
     // The heading: what the document says about itself. A detail only the other side has is shown as absent.
     const declared = reading.declared, mapping = doc.mapping;
-    const details = Object.assign({}, reading.references, { buyer: reading.details.buyer, consignee: reading.details.consignee, currency: (reading.details.currencies || []).join(', '), delivery_term: reading.details.delivery_term && reading.details.delivery_term.text });
+    const details = Object.assign({}, reading.references, { buyer: reading.details.buyer, consignee: reading.details.consignee,
+      seller: reading.details.seller, shipper: reading.details.shipper, exporter: reading.details.exporter,
+      port_of_loading: reading.details.port_of_loading, port_of_discharge: reading.details.port_of_discharge, currency: (reading.details.currencies || []).join(', '), delivery_term: reading.details.delivery_term && reading.details.delivery_term.text });
     const theirs = Object.assign({}, readings[other].references, readings[other].details);
     const names = (L().details || I.LANGS.en.details);
-    const meta = ['invoice_number', 'purchase_order', 'transport_reference', 'buyer', 'consignee', 'delivery_term', 'currency'].map((f) => {
+    const parties = ['seller', 'shipper', 'exporter'];
+    const meta = ['invoice_number', 'purchase_order', 'contract_number', 'lc_number', 'transport_reference', ...parties, 'buyer', 'consignee', 'delivery_term', 'port_of_loading', 'port_of_discharge', 'currency'].map((f) => {
       if (f === 'consignee' && details.consignee && details.consignee === details.buyer) return '';
+      // The same company under two labels is shown once, unless the second one has a mark.
+      if (parties.includes(f) && !marked.has(cellKey({ doc: which, detail: f })) && parties.slice(0, parties.indexOf(f)).some((g) => details[g] && details[g] === details[f])) return '';
       if (!details[f]) return ['invoice_number', 'delivery_term', 'currency'].includes(f) && theirs[f] ? `<dt>${esc(names[f])}</dt><dd class="absent">${esc(t.not_written)}</dd>` : '';
       const at = { doc: which, detail: f };
       return `<dt>${esc(names[f])}</dt><dd><span${rowAttrs(spotKey(at))}>${mark(at, esc(details[f]))}</span></dd>`;
@@ -664,13 +774,15 @@
     // The totals the document declares; without them, the sum of its lines, marked as ours.
     const totalsAre = ['quantity', 'cartons', 'net_weight', 'gross_weight', 'amount'].filter((f) => cols.includes(f));
     const written = totalsAre.some((f) => declared[f] != null);
-    const firstNumber = Math.max(1, cols.findIndex(numeric));
-    const foot = !totalsAre.length ? '' : `<tr class="${written ? '' : 'sum'}"${rowAttrs(which + ':total')}><td></td><td colspan="${firstNumber}">${esc(written ? t.doc_total : t.doc_sum)}</td>${cols.slice(firstNumber).map((f) => {
+    const firstNumber = cols.findIndex(numeric);
+    const footLabel = esc(written ? t.doc_total : t.doc_sum);
+    const footLead = firstNumber > 0 ? `<td></td><td colspan="${firstNumber}">${footLabel}</td>` : `<td>${footLabel}</td>`;
+    const foot = !totalsAre.length ? '' : `<tr class="${written ? '' : 'sum'}"${rowAttrs(which + ':total')}>${footLead}${cols.slice(Math.max(0, firstNumber)).map((f) => {
       const v = !totalsAre.includes(f) ? null : written ? declared[f] : r.totals[f][which];
       return `<td class="n">${v == null ? '' : mark({ doc: which, total: f }, show(f, v))}</td>`;
     }).join('')}</tr>`;
 
-    const notes = [doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', doc.pageFailed ? t.page_failed : '', doc.refs ? t.pdf_note : ''].filter(Boolean);
+    const notes = [doc.hiddenRows ? t.hidden_rows(doc.hiddenRows) : '', doc.rows.unreadableCells ? t.unreadable_cells(doc.rows.unreadableCells) : '', doc.pageFailed ? t.page_failed : '', doc.refs ? t.pdf_note : ''].filter(Boolean);
     const paper = $('paper-' + which);
     paper.setAttribute('aria-label', t[which]);
     paper.innerHTML = `<h2>${esc(t[which])}</h2><p class="file">${esc(doc.name)}</p>${notes.map((n) => `<p class="file">${esc(n)}</p>`).join('')}${viewTools(doc)}
@@ -731,7 +843,7 @@
       el.style.setProperty('width', view.width / widest * 100 + '%');
       leaf.style.setProperty('aspect-ratio', view.width + ' / ' + view.height);
       leaf.innerHTML = marks[i].map((m) => m.html).join('');
-      [...leaf.children].forEach((mark, n) => { for (const side of ['left', 'top', 'width', 'height']) mark.style.setProperty(side, marks[i][n].box[side] + '%'); mark.style.setProperty('--r', Math.min(n, 12)); mark.classList.toggle('edge', marks[i][n].box.left < 4); mark.classList.toggle('turned', Math.abs(view.transform[0]) < 0.01); });
+      [...leaf.children].forEach((mark, n) => { for (const side of ['left', 'top', 'width', 'height']) mark.style.setProperty(side, marks[i][n].box[side] + '%'); mark.style.setProperty('--r', Math.min(n, 12)); mark.classList.toggle('edge', marks[i][n].box.left < 4); mark.classList.toggle('turned', !!view.turned); });
       pages[i].canvas.setAttribute('aria-label', t.page_of(i + 1, pages.length));
       leaf.prepend(pages[i].canvas);
       fold(pages[i]);
@@ -833,17 +945,42 @@
   function drawMail() {
     const t = T(), number = readings.invoice.references.invoice_number || readings.packing.references.invoice_number;
     const text = M.write(lastResult, decisions, mailLang, number, issueName);
-    // Keep what the user typed unless the decisions or the language changed.
-    if (text !== mailWritten) { $('text').value = text; mailWritten = text; }
+    if (mailWritten === null || $('text').value === mailWritten || $('text').value === text) {
+      $('text').value = text;
+      mailWritten = text;
+      pendingMailText = null;
+      $('mail-conflict').hidden = true;
+    } else if (text !== mailWritten) {
+      pendingMailText = text;
+      $('mail-conflict').hidden = false;
+    } else {
+      pendingMailText = null;
+      $('mail-conflict').hidden = true;
+    }
     $$('[data-mail-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mailLang === mailLang)));
     $('recap').innerHTML = lastResult.issues.map((issue, i) => `<li><button type="button" class="pick" data-back="${i}"><span class="no">${i + 1}</span><strong>${esc(shortText(issue)[0])}</strong><span class="vals">${esc(t.decided[choiceOf(issue) || 'open_' + M.kind(issue)])}</span></button></li>`).join('');
     fitMail();
   }
+  $('mail-use-new').addEventListener('click', () => {
+    if (pendingMailText == null) return;
+    $('text').value = pendingMailText;
+    mailWritten = pendingMailText;
+    pendingMailText = null;
+    $('mail-conflict').hidden = true;
+    fitMail();
+    $('text').focus();
+  });
+  $('mail-keep-mine').addEventListener('click', () => {
+    if (pendingMailText != null) mailWritten = pendingMailText;
+    pendingMailText = null;
+    $('mail-conflict').hidden = true;
+    $('text').focus();
+  });
   function fitMail() { const box = $('text'); box.style.height = 'auto'; box.style.height = box.scrollHeight + 4 + 'px'; }
   $('text').addEventListener('input', fitMail);
   $('recap').addEventListener('click', (e) => {
     const button = e.target.closest('[data-back]');
-    if (button) { current = Number(button.dataset.back); show('result'); $('list').querySelector('[aria-current]').focus(); }
+    if (button) { current = Number(button.dataset.back); show('result'); const pick = $('list').querySelector('[aria-current]'); if (pick) pick.focus(); }
   });
   $$('[data-mail-lang]').forEach((b) => b.addEventListener('click', () => { mailLang = b.dataset.mailLang; drawMail(); }));
   let toastTimer = 0;
@@ -886,6 +1023,36 @@
     } catch (e) {
       showError('err_report', [e.message]);
     }
+  });
+
+  addEventListener('beforeprint', () => {
+    printState = { notesOpen: $('notes').open, views: {} };
+    if (!$('notes').hidden) $('notes').open = true;
+    if (!lastResult) return;
+    let changed = false;
+    for (const which of SIDES) {
+      if (docs[which] && pageShown(docs[which])) {
+        printState.views[which] = docs[which].view;
+        docs[which].view = 'lines';
+        drawPaper(which);
+        changed = true;
+      }
+    }
+    if (changed) select(current, false);
+  });
+  addEventListener('afterprint', () => {
+    if (!printState) return;
+    $('notes').open = printState.notesOpen;
+    let changed = false;
+    for (const [which, view] of Object.entries(printState.views)) {
+      if (docs[which]) {
+        docs[which].view = view;
+        drawPaper(which);
+        changed = true;
+      }
+    }
+    if (changed && lastResult) select(current, false);
+    printState = null;
   });
 
   applyLanguage();

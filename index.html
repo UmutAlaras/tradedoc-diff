@@ -24,6 +24,13 @@
 <main>
   <p id="error" class="alert" role="alert" hidden></p>
   <p id="same-sheet-warning" class="alert" role="status" hidden></p>
+  <div id="confirm-again" class="confirm-bar" role="alertdialog" aria-labelledby="confirm-again-text" hidden>
+    <p id="confirm-again-text" data-i18n="confirm_again"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn" id="confirm-again-yes" data-i18n="confirm_again_yes"></button>
+      <button type="button" class="btn quiet" id="confirm-again-no" data-i18n="confirm_again_no"></button>
+    </div>
+  </div>
 
   <section id="settings" class="settings" aria-labelledby="settings-title" hidden>
     <div class="settings-head">
@@ -61,7 +68,7 @@
   <!-- 1. Drop -->
   <section id="start" class="screen">
     <div class="intro">
-      <h1><span data-i18n="head_a">Do the invoice and the packing list say </span><span class="hl" data-i18n="head_mark">the same thing</span><span data-i18n="head_b">?</span></h1>
+      <h1 id="start-title" tabindex="-1"><span data-i18n="head_a">Do the invoice and the packing list say </span><span class="hl" data-i18n="head_mark">the same thing</span><span data-i18n="head_b">?</span></h1>
       <p data-i18n="intro">Drop the two documents. Every figure that does not match is marked on the document itself.</p>
     </div>
     <div class="desk">
@@ -122,6 +129,7 @@
         <svg class="link" id="link" aria-hidden="true"><path/><circle r="4"/><circle r="4"/></svg>
         <article class="paper" id="paper-invoice" tabindex="0"></article>
         <article class="paper" id="paper-packing" tabindex="0"></article>
+        <button type="button" class="btn back-list" id="back-to-list" data-i18n="back_to_list" hidden></button>
       </div>
     </div>
     <details class="all-lines" id="all-lines">
@@ -148,6 +156,13 @@
           </div>
           <button type="button" class="btn" id="copy" data-i18n="mail_copy">Copy text</button>
         </div>
+        <div id="mail-conflict" class="mail-conflict" role="region" aria-labelledby="mail-conflict-text" hidden>
+          <p id="mail-conflict-text" data-i18n="mail_conflict"></p>
+          <div class="confirm-actions">
+            <button type="button" class="btn" id="mail-use-new" data-i18n="mail_use_new"></button>
+            <button type="button" class="btn quiet" id="mail-keep-mine" data-i18n="mail_keep_mine"></button>
+          </div>
+        </div>
         <label class="sr-only" for="text" data-i18n="mail_text">E-mail text</label>
         <textarea id="text" spellcheck="false"></textarea>
       </div>
@@ -161,6 +176,7 @@
   <a href="https://github.com/UmutAlaras/tradedoc-diff" data-i18n="source">Source code on GitHub</a> · <a href="https://github.com/UmutAlaras/tradedoc-diff/blob/main/CHANGELOG.md" id="version">Version</a></p>
 </footer>
 <p id="toast" role="status"></p>
+<p id="live-status" class="sr-only" aria-live="polite"></p>
 
 <script src="src/words.js?v=36"></script>
 <script src="src/core.js?v=36"></script>

@@ -133,6 +133,8 @@
   // refs[i] = { page, line } for row i; boxes[i] = { page, cells: [box or null] } says where its cells are;
   // columns = the headings' boxes, for cells that are empty; header = the row they are in.
   function pagesToRows(pages) {
+    const transforms = pages.map((words) => (words && words._inv) || null);
+    const extra = transforms.some(Boolean) ? { transforms } : {};
     const all = pages.map((words, p) => toLines(words).map((l, n) => ({ ...l, page: p + 1, n: n + 1 })));
     const flat = all.flat();
     const textCount = flat.reduce((s, l) => s + l.cells.length, 0);
@@ -142,7 +144,7 @@
     let header = null, hp = -1;
     for (let p = 0; p < all.length && !header; p++) { const h = findHeader(all[p]); if (h) { header = h; hp = p; } }
     const plain = (l) => l.cells.map((c) => c.text);
-    if (!header) return { rows: flat.map(plain), refs: flat.map((l) => ({ page: l.page, line: l.n })), boxes: flat.map((l) => boxesOf(l.page, l.cells)), columns: [], header: -1 };
+    if (!header) return { rows: flat.map(plain), refs: flat.map((l) => ({ page: l.page, line: l.n })), boxes: flat.map((l) => boxesOf(l.page, l.cells)), columns: [], header: -1, ...extra };
 
     const cols = header.line.cells;
     const width = cols.length;
@@ -177,33 +179,61 @@
         prev = { row, places, y: l.y, page: l.page };
       }
     }
-    return { rows, refs, boxes, columns: cols.map((c) => around(null, c)), header: header.i };
+    return { rows, refs, boxes, columns: cols.map((c) => around(null, c)), header: header.i, ...extra };
   }
 
-  // The whole row. Table rows are as wide as the table, so their marks line up.
-  function rowBox(sheet, r) {
+  const isIdentity = ([a, b, c, d, e, f]) =>
+    Math.abs(a - 1) < 1e-6 && Math.abs(b) < 1e-6 && Math.abs(c) < 1e-6 && Math.abs(d - 1) < 1e-6 && Math.abs(e) < 1e-6 && Math.abs(f) < 1e-6;
+  const mulTransform = (B, A) => [
+    B[0] * A[0] + B[2] * A[1], B[1] * A[0] + B[3] * A[1],
+    B[0] * A[2] + B[2] * A[3], B[1] * A[2] + B[3] * A[3],
+    B[0] * A[4] + B[2] * A[5] + B[4], B[1] * A[4] + B[3] * A[5] + B[5]
+  ];
+  function invertTransform([a, b, c, d, e, f]) {
+    const det = a * d - b * c;
+    if (Math.abs(det) < 1e-12) return null;
+    return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+  }
+  function transformBox(box, m) {
+    if (!m) return box;
+    const [a, b, c, d, e, f] = m;
+    const xs = [], ys = [];
+    for (const x of [box.x0, box.x1]) for (const y of [box.y0, box.y1]) { xs.push(a * x + c * y + e); ys.push(b * x + d * y + f); }
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  }
+
+  function readingRowBox(sheet, r) {
     const row = sheet.boxes[r], cells = row ? row.cells.filter(Boolean) : [];
     if (!cells.length) return null;
     const box = cells.reduce(around, null);
     if (r > sheet.header) for (const c of sheet.columns) { box.x0 = Math.min(box.x0, c.x0); box.x1 = Math.max(box.x1, c.x1); }
-    return { page: row.page, ...box };
+    return box;
+  }
+
+  // The whole row. Table rows are as wide as the table, so their marks line up.
+  function rowBox(sheet, r) {
+    const box = readingRowBox(sheet, r);
+    if (!box) return null;
+    const page = sheet.boxes[r].page, inv = sheet.transforms && sheet.transforms[page - 1];
+    return { page, ...transformBox(box, inv) };
   }
 
   // One cell; an empty cell gets the place under its heading. With "text", only that part of the cell.
   function cellBox(sheet, r, col, text) {
-    const row = sheet.boxes[r], whole = rowBox(sheet, r);
+    const row = sheet.boxes[r], whole = readingRowBox(sheet, r);
     if (!whole) return null;
+    const inv = sheet.transforms && sheet.transforms[row.page - 1];
     let box = row.cells[col];
     if (!box) {
       const head = sheet.columns[col];
-      return head ? { page: row.page, x0: head.x0, x1: head.x1, y0: whole.y0, y1: whole.y1 } : null;
+      return head ? { page: row.page, ...transformBox({ x0: head.x0, x1: head.x1, y0: whole.y0, y1: whole.y1 }, inv) } : null;
     }
     const all = String(sheet.rows[r][col]), at = text ? all.indexOf(text) : -1;
     if (at >= 0 && text.length < all.length) {
       const w = box.x1 - box.x0;
       box = { ...box, x0: box.x0 + w * at / all.length, x1: box.x0 + w * (at + text.length) / all.length };
     }
-    return { page: row.page, ...box };
+    return { page: row.page, ...transformBox(box, inv) };
   }
 
   // PDF coordinates -> percent of the drawn page. view = { width, height, transform } from PDF.js getViewport({ scale: 1 }).
@@ -215,12 +245,58 @@
     return { left: left / view.width * 100, top: top / view.height * 100, width: (Math.max(...xs) - left) / view.width * 100, height: (Math.max(...ys) - top) / view.height * 100 };
   }
 
-  // PDF.js text items -> words. transform[4], transform[5] are x and y.
-  function wordsFromTextContent(items) {
-    return items.filter((it) => it.str && it.str.trim() !== '').map((it) => ({
-      str: it.str, x: it.transform[4], y: it.transform[5], w: it.width,
-      h: it.height || Math.abs(it.transform[3]) || 8,
-    }));
+  const ROTATE_TO_UPRIGHT = {
+    0: null,
+    90: [0, -1, 1, 0, 0, 0],
+    180: [-1, 0, 0, -1, 0, 0],
+    270: [0, 1, -1, 0, 0, 0]
+  };
+  function viewToUpright(view) {
+    if (!view || !view.transform) return null;
+    const [a, b, c, d, e, f] = view.transform;
+    const m = [a, -b, c, -d, e, view.height - f];
+    return isIdentity(m) ? null : m;
+  }
+  function textAngle(a, b) {
+    if (Math.abs(a) < 1e-6 && Math.abs(b) < 1e-6) return 0;
+    const rad = Math.atan2(b, a), q = Math.round(rad * 2 / Math.PI);
+    if (Math.abs(rad - q * Math.PI / 2) > Math.PI / 12) return null; // ignore diagonal text
+    return ((q * 90) % 360 + 360) % 360;
+  }
+
+  // PDF.js text items -> words in reading orientation; boxes map back to raw PDF coordinates via _inv.
+  function wordsFromTextContent(items, view) {
+    const kept = items.filter((it) => it.str && it.str.trim() !== '');
+    if (!kept.length) return [];
+    const M = viewToUpright(view);
+    const counts = { 0: 0, 90: 0, 180: 0, 270: 0 };
+    const angles = kept.map((it) => {
+      const [ta, tb] = it.transform;
+      const na = M ? M[0] * ta + M[2] * tb : ta;
+      const nb = M ? M[1] * ta + M[3] * tb : tb;
+      const ang = textAngle(na, nb);
+      if (ang != null) counts[ang]++;
+      return ang;
+    });
+    let dominant = 0;
+    for (const ang of [90, 180, 270]) if (counts[ang] > counts[dominant]) dominant = ang;
+    const filterAngle = counts[dominant] > 0;
+    const R = ROTATE_TO_UPRIGHT[dominant];
+    const F = M && R ? mulTransform(R, M) : (R || M);
+    const active = F && !isIdentity(F) ? F : null;
+    const scale = active ? (Math.hypot(active[0], active[1]) || 1) : 1;
+    const words = [];
+    for (let i = 0; i < kept.length; i++) {
+      if (filterAngle && angles[i] !== dominant) continue;
+      const it = kept[i], t = it.transform;
+      const x = active ? active[0] * t[4] + active[2] * t[5] + active[4] : t[4];
+      const y = active ? active[1] * t[4] + active[3] * t[5] + active[5] : t[5];
+      const h = (it.height || Math.hypot(t[2], t[3]) || Math.hypot(t[0], t[1]) || 8) * scale;
+      words.push({ str: it.str, x, y, w: it.width * scale, h });
+    }
+    if (active) Object.defineProperty(words, '_inv', { value: invertTransform(active) });
+    if (dominant === 90 || dominant === 270) Object.defineProperty(words, '_turned', { value: true });
+    return words;
   }
 
   root.TradeDocPdf = { toLines, pagesToRows, wordsFromTextContent, rowBox, cellBox, toPage };
