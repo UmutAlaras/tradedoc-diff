@@ -77,7 +77,7 @@ const META = [
   const diff = check(invHeaderUnits, plHeaderUnits);
   assert.deepEqual(
     diff.issues.map((i) => [i.code, i.params.aUnit, i.params.bUnit]),
-    [['units_differ', 'DOZ', 'PCS'], ['units_differ', 'KG', 'LBS']]
+    [['units_differ', 'DOZ', 'PCS'], ['num_mismatch', 'kg', 'lb']]
   );
 
   // KGS and kg match, and non-unit parentheses like (USD) are ignored.

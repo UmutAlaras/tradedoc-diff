@@ -13,6 +13,7 @@
     unit: ['unit', 'uom', 'unit of measure', 'units of measure'],
     cartons: ['cartons', 'ctns', 'ctn', 'packages', 'pkgs', 'no of packages', 'number of packages', 'boxes', 'cases', 'carton qty'],
     carton_no: ['carton no', 'carton nos', 'carton number', 'carton numbers', 'ctn no', 'ctn nos', 'ctns no', 'c no', 'case no', 'case number', 'package no', 'package number', 'box no', 'box number'],
+    pcs_per_carton: ['pcs ctn', 'pcs per ctn', 'pcs per carton', 'pieces per carton', 'qty ctn', 'qty per ctn', 'qty per carton', 'quantity per carton', 'units per carton', 'pcs box', 'pcs per box', 'qty box', 'qty per box', 'pcs pkg', 'pcs per pkg', 'pcs per package', 'units per box', 'per ctn', 'per carton', 'pack size'],
     net_weight: ['net weight', 'net wt', 'nw', 'n w', 'net', 'net kg', 'net weight kg', 'total net weight'],
     gross_weight: ['gross weight', 'gross wt', 'gw', 'g w', 'gross', 'gross kg', 'gross weight kg', 'total gross weight'],
     unit_price: ['unit price', 'price', 'price unit', 'unit cost', 'rate', 'price per unit', 'unit value'],
@@ -22,7 +23,7 @@
 
   const FIELD_LABELS = {
     sku: 'Item / SKU', description: 'Description', hs_code: 'HS code', quantity: 'Quantity', unit: 'Unit',
-    cartons: 'Cartons', carton_no: 'Carton numbers', net_weight: 'Net weight', gross_weight: 'Gross weight', unit_price: 'Unit price',
+    cartons: 'Cartons', carton_no: 'Carton numbers', pcs_per_carton: 'Qty / carton', net_weight: 'Net weight', gross_weight: 'Gross weight', unit_price: 'Unit price',
     amount: 'Amount', origin: 'Origin'
   };
 
@@ -213,6 +214,9 @@
   for (const [code, aliases] of Object.entries(UNIT_GROUPS)) {
     for (const alias of (aliases + ' ' + (W.UNITS[code] || '')).trim().split(/\s+/)) UNIT_CODES[fold(alias)] = code;
   }
+  const WEIGHT_TO_KG = { KG: 1, G: 0.001, TON: 1000, LBS: 0.45359237 };
+  const WEIGHT_UNIT_LABEL = { KG: 'kg', G: 'g', TON: 't', LBS: 'lb' };
+  const toKg = (val, unit) => (val != null && WEIGHT_TO_KG[unit] ? val * WEIGHT_TO_KG[unit] : null);
   function canonicalUnit(value) {
     const token = fold(value).trim().replace(/\.$/, '');
     return UNIT_CODES[token] || UNIT_CODES[token.replace(/s$/, '')] || '';
@@ -827,7 +831,7 @@
       for (const f of Object.keys(mapping)) {
         const raw = get(f);
         if (f === 'hs_code' && typeof raw === 'number') item[f] = hsFromNumber(raw);
-        else item[f] = COMPARE_NUM.includes(f) ? parseNumber(raw, style) : (raw == null ? '' : String(raw).trim());
+        else item[f] = (COMPARE_NUM.includes(f) || f === 'pcs_per_carton') ? parseNumber(raw, style) : (raw == null ? '' : String(raw).trim());
       }
       item._units = {
         quantity: unitIn(get('quantity')) || unitIn(item.unit) || headerUnits.quantity,
@@ -1174,7 +1178,7 @@
             const mixed = side._mixedUnits && side._mixedUnits[f];
             if (mixed) {
               pair.diffs[f] = true;
-              add('warning', 'units_differ', { label: String(label), aUnit: mixed[0], bUnit: mixed[1] }, k, spots(doc, lines, f));
+              add('warning', 'units_differ', { label: String(label), doc, field: f, aUnit: mixed[0], bUnit: mixed[1] }, k, spots(doc, lines, f));
             }
           }
         }
@@ -1228,12 +1232,20 @@
       for (const f of COMPARE_NUM) {
         if (a[f] == null || b[f] == null) continue;
         const ua = a._units && a._units[f], ub = b._units && b._units[f];
+        const isWeight = f === 'net_weight' || f === 'gross_weight';
         if (ua && ub && ua !== ub && ['quantity', 'net_weight', 'gross_weight'].includes(f)) {
+          if (isWeight && WEIGHT_TO_KG[ua] && WEIGHT_TO_KG[ub]) {
+            const aKg = toKg(a[f], ua), bKg = toKg(b[f], ub);
+            if (!closeEnough(aKg, bKg, tolPct)) {
+              pair.diffs[f] = true;
+              add('warning', 'num_mismatch', { label: String(label), field: f, a: a[f], b: b[f], aUnit: WEIGHT_UNIT_LABEL[ua], bUnit: WEIGHT_UNIT_LABEL[ub], converted: true }, k, both(f));
+            }
+            continue;
+          }
           pair.diffs[f] = true;
-          add('warning', 'units_differ', { label: String(label), aUnit: ua, bUnit: ub }, k, both(f));
+          add('warning', 'units_differ', { label: String(label), field: f, aUnit: ua, bUnit: ub }, k, both(f));
           continue;
         }
-        const isWeight = f === 'net_weight' || f === 'gross_weight';
         const same = isWeight ? closeEnough(a[f], b[f], tolPct) : closeEnough(a[f], b[f], 0);
         if (!same) {
           pair.diffs[f] = true;
@@ -1304,8 +1316,19 @@
     const lineNetGtGross = new Set();
     const checkRowWeight = (doc, it) => {
       const nu = it._units && it._units.net_weight, gu = it._units && it._units.gross_weight;
-      if (nu && gu && nu !== gu) return;
-      if (it.net_weight != null && it.gross_weight != null && it.net_weight > it.gross_weight) {
+      if (it.net_weight == null || it.gross_weight == null) return;
+      if (nu && gu && nu !== gu) {
+        if (!WEIGHT_TO_KG[nu] || !WEIGHT_TO_KG[gu]) return;
+        if (toKg(it.net_weight, nu) > toKg(it.gross_weight, gu)) {
+          lineNetGtGross.add(doc);
+          add('error', 'net_gt_gross', {
+            doc, row: it.row, net: it.net_weight, gross: it.gross_weight,
+            netUnit: WEIGHT_UNIT_LABEL[nu], grossUnit: WEIGHT_UNIT_LABEL[gu], converted: true
+          }, null, spots(doc, [it], 'net_weight', 'gross_weight'));
+        }
+        return;
+      }
+      if (it.net_weight > it.gross_weight) {
         lineNetGtGross.add(doc);
         add('error', 'net_gt_gross', { doc, row: it.row, net: it.net_weight, gross: it.gross_weight }, null, spots(doc, [it], 'net_weight', 'gross_weight'));
       }
@@ -1323,6 +1346,38 @@
       checkRowWeight('packing', it);
       if (it.hs_code != null && it.hs_code !== '') checkHs(it.hs_code, 'packing', it.row, add, spots('packing', [it], 'hs_code'));
     });
+    const sharedCartonItems = (items) => {
+      const shared = new Set();
+      const entries = [];
+      for (const item of items) {
+        if (!item._cartonRanges) continue;
+        for (const r of item._cartonRanges) entries.push({ item, ...r });
+      }
+      for (let i = 0; i < entries.length; i++) {
+        for (let j = i + 1; j < entries.length; j++) {
+          const a = entries[i], b = entries[j];
+          if (a.item === b.item || a.prefix !== b.prefix) continue;
+          if (a.from <= b.to && b.from <= a.to) { shared.add(a.item); shared.add(b.item); }
+        }
+      }
+      return shared;
+    };
+    const checkCartonMath = (doc, items) => {
+      const shared = sharedCartonItems(items);
+      for (const it of items) {
+        if (shared.has(it)) continue;
+        if (it.cartons == null || it.pcs_per_carton == null || it.quantity == null) continue;
+        if (it.cartons <= 0 || it.pcs_per_carton <= 0 || it.quantity <= 0) continue;
+        if (!Number.isInteger(it.cartons)) continue;
+        const expect = Math.round(it.cartons * it.pcs_per_carton * 1000) / 1000;
+        const minPartial = Math.round((it.cartons - 1) * it.pcs_per_carton * 1000) / 1000;
+        if (it.quantity > expect + 1e-6 || it.quantity <= minPartial + 1e-6) {
+          add('warning', 'carton_math', { doc, row: it.row, cartons: it.cartons, per: it.pcs_per_carton, expect, qty: it.quantity }, null, spots(doc, [it], 'quantity', 'cartons', 'pcs_per_carton'));
+        }
+      }
+    };
+    checkCartonMath('invoice', invoice);
+    checkCartonMath('packing', packing);
     checkCartonNumbers('invoice', invoice, add, note, spots);
     checkCartonNumbers('packing', packing, add, note, spots);
 
@@ -1589,11 +1644,16 @@
   const EN = {
     missing_on_invoice: (p) => `"${p.label}" is on the packing list (${rowsEN(p.rows)}) but not on the invoice.`,
     missing_on_packing: (p) => `"${p.label}" is on the invoice (${rowsEN(p.rows)}) but not on the packing list.`,
-    num_mismatch: (p, f) => `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} on the invoice but ${f(p.b)} on the packing list.`,
+    num_mismatch: (p, f) => p.converted
+      ? `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} ${p.aUnit} on the invoice but ${f(p.b)} ${p.bUnit} on the packing list (compared after unit conversion).`
+      : `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} on the invoice but ${f(p.b)} on the packing list.`,
     text_mismatch: (p) => `"${p.label}": ${FIELD_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     nonpositive_value: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.value)}.`,
     math: (p, f) => `Invoice ${rowEN(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
-    net_gt_gross: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
+    carton_math: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: ${f(p.cartons)} cartons × ${f(p.per)} per carton = ${f(p.expect)}, but quantity says ${f(p.qty)}.`,
+    net_gt_gross: (p, f) => p.converted
+      ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)} ${p.netUnit}) is higher than gross weight (${f(p.gross)} ${p.grossUnit}) (compared after unit conversion).`
+      : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
     hs_short: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has fewer than 6 digits.`,
     hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has an unusual length (${p.digits} digits).`,
     declared_total_mismatch: (p, f) => `Total ${FIELD_LABELS[p.field].toLowerCase()}: ${f(p.a)} on the invoice, ${f(p.b)} on the packing list.`,
@@ -1613,7 +1673,7 @@
     mixed_origin: (p) => `"${p.label}" has different origins on several lines of the ${p.doc === 'invoice' ? 'invoice' : 'packing list'}: ${p.values.join(', ')}.`,
     ambiguous_number: (p) => `Numbers like 1.234 are ambiguous in the ${p.doc}; checked as 1.234. Fix the decimal style if this is wrong.`,
     merged_numeric_cells: () => 'Merged cells in number columns: check those totals by hand.',
-    units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
+    units_differ: (p) => `"${p.label}": ${p.field && FIELD_LABELS[p.field] ? FIELD_LABELS[p.field].toLowerCase() + ' ' : ''}units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
     reference_mismatch: (p) => `${REF_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     amount_arithmetic: (p, f) => p.check === 'lines'
       ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} line amounts total ${f(p.a)}, but the subtotal says ${f(p.b)}.`
@@ -1741,11 +1801,68 @@
     return /数量|數量|品名|单价|金额|净重|毛重|货号|箱号|装箱单|发票/.test(chinese) ? chinese : new TextDecoder('windows-1254').decode(bytes);
   }
 
+  const EXACT_ONLY_TITLES = new Set(['invoice', 'rechnung', 'factura', 'facture', 'fatura']);
+  const DOC_TITLE_FOLLOW_NOISE = /^(?:no|nr|num|number|numarasi|date|tarih|datum|fecha|to|currency|amount|total|value|val|ref|reference)\b/;
+  function detectDocumentType(rows, headerRow) {
+    if (!rows || !rows.length) return null;
+    const limit = headerRow != null && headerRow >= 0 ? Math.min(headerRow, 20) : Math.min(rows.length, 15);
+    const titles = (W && W.DOC_TITLES) || { invoice: [], packing: [] };
+    let sawInvoice = false, sawPacking = false;
+    for (let r = 0; r < limit; r++) {
+      const row = rows[r] || [];
+      for (let c = 0; c < row.length; c++) {
+        const raw = String(row[c] == null ? '' : row[c]).trim();
+        if (!raw || raw.length > 80) continue;
+        if (/[:：]\s*\S/.test(raw)) continue;
+        const folded = fold(raw).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        if (!folded) continue;
+        for (const [kind, list] of [['invoice', titles.invoice], ['packing', titles.packing]]) {
+          for (const phrase of list) {
+            if (folded === phrase) {
+              if (kind === 'invoice') sawInvoice = true; else sawPacking = true;
+              break;
+            }
+            if (EXACT_ONLY_TITLES.has(phrase)) continue;
+            if (HAN.test(phrase)) {
+              const idx = folded.indexOf(phrase);
+              if (idx >= 0 && !/号码|编号|号|日期/.test(folded.slice(idx + phrase.length, idx + phrase.length + 4))) {
+                if (kind === 'invoice') sawInvoice = true; else sawPacking = true;
+                break;
+              }
+            } else {
+              const idx = (' ' + folded + ' ').indexOf(' ' + phrase + ' ');
+              if (idx >= 0) {
+                const after = folded.slice(idx + phrase.length).trim();
+                if (!DOC_TITLE_FOLLOW_NOISE.test(after)) {
+                  if (kind === 'invoice') sawInvoice = true; else sawPacking = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (sawInvoice && sawPacking) return 'both';
+    if (sawInvoice) return 'invoice';
+    if (sawPacking) return 'packing';
+    return null;
+  }
+
+  function areDocumentsSwapped(invoiceDoc, packingDoc) {
+    if (!invoiceDoc || !packingDoc || !invoiceDoc.rows || !packingDoc.rows) return false;
+    const invType = detectDocumentType(invoiceDoc.rows, invoiceDoc.headerRow);
+    const plType = detectDocumentType(packingDoc.rows, packingDoc.headerRow);
+    if (invType === 'both' || plType === 'both') return false;
+    return (invType === 'packing' && plType !== 'packing') || (plType === 'invoice' && invType !== 'invoice');
+  }
+
   root.TradeDocCore = {
     VERSION, FIELDS, FIELD_LABELS, DETAIL_LABELS, fold, descriptionKey, sameItemId, parseCartonNumbers, sameParty,
     extractDetails, readDocument, compareDocuments, decodeText, isChargeLine, MESSAGES_EN: EN, MAX_FILE_SIZE, MAX_PDF_PAGES,
     detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle, fillMerged,
     hasAmbiguousNumbers, clearDocument, isFileSizeAllowed, isPdfPageCountAllowed, summaryState,
+    detectDocumentType, areDocumentsSwapped,
     rowRef, rowsRef, compare, parseNumber, isUnitWord, parseCSV, pickDefaultSheet, fmt
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
