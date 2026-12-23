@@ -57,6 +57,13 @@
       'koli no', 'koli numarasi', 'kap no', 'kap numarasi', 'kutu no',
       '箱号', '箱號', '件号', '箱唛', '纸箱号'
     ],
+    pcs_per_carton: [
+      'stuck pro karton', 'stueck pro karton', 'stk pro karton', 'menge pro karton', 'stuck karton', 'stk karton',
+      'piezas por caja', 'unidades por caja', 'cant por caja', 'uds por caja', 'piezas caja', 'uds caja',
+      'pieces par colis', 'unites par colis', 'qte par colis', 'pieces par carton', 'pcs par carton',
+      'koli ici adet', 'koli ici', 'koli ici miktar', 'koli basina adet', 'adet koli', 'kutu ici adet',
+      '每箱数量', '每箱數量', '每箱件数', '箱装数', '装箱数', '每箱'
+    ],
     net_weight: [
       'nettogewicht', 'netto gewicht', 'gewicht netto', 'netto', 'netto kg', 'gesamtnettogewicht',
       'peso neto', 'neto', 'peso neto kg', 'peso neto total',
@@ -123,6 +130,7 @@
     delivery_term: ['terms of delivery', 'delivery terms', 'delivery term', 'terms of trade', 'trade terms', 'price terms', 'shipping terms', 'incoterms', 'incoterm', 'incoterms 2020', 'incoterms 2010', 'delivery', 'lieferbedingung', 'lieferbedingungen', 'condiciones de entrega', 'condicion de entrega', 'conditions de livraison', 'teslim sekli', 'teslim sarti', '贸易条款', '貿易條款', '贸易术语', '价格条款', '成交方式', '交货条件'],
     port_of_loading: ['port of loading', 'loading port', 'port of shipment', 'port of departure', 'airport of departure', 'yukleme limani', 'cikis limani', 'verladehafen', 'abgangshafen', 'puerto de carga', 'puerto de embarque', 'port de chargement', 'port d embarquement', '装运港', '裝運港', '装货港', '起运港'],
     port_of_discharge: ['port of discharge', 'discharge port', 'port of destination', 'destination port', 'final destination', 'airport of destination', 'tahliye limani', 'varis limani', 'bosaltma limani', 'varis yeri', 'loschhafen', 'loeschhafen', 'bestimmungshafen', 'zielhafen', 'puerto de descarga', 'puerto de destino', 'port de dechargement', 'port de destination', '卸货港', '卸貨港', '目的港'],
+    origin: ['country of origin', 'origin of goods', 'origin country', 'origin', 'ursprungsland', 'herkunftsland', 'ursprung', 'pais de origen', 'origen', 'pays d origine', 'origine', 'mense ulke', 'mense ulkesi', 'mensei ulke', 'mensei', 'mense', '原产国', '原產國', '原产地', '原產地'],
     currency: ['currency', 'invoice currency', 'wahrung', 'moneda', 'divisa', 'devise', 'monnaie', 'para birimi', 'doviz', 'doviz cinsi', '币种', '幣種', '币别', '币制', '货币', '貨幣']
   };
 
@@ -159,6 +167,26 @@
     [/₺|(?:^|[^A-Za-z])TL(?![A-Za-z])/, 'TRY'], [/\brmb\b|人民币|人民幣|(?:^|[\d\s(])元/i, 'CNY'], [/日元/, 'JPY']
   ];
 
-  root.TradeDocWords = { HEADERS, TOTAL_WORDS, SUBTOTAL_WORDS, DECLARED, CHARGES, DETAILS, REFERENCES, UNITS, COUNTRIES, CURRENCY_CODES, CURRENCY_NAMES };
+  // Document titles above the table, used to warn when the invoice and packing list are in the wrong boxes.
+  const DOC_TITLES = {
+    invoice: [
+      'commercial invoice', 'proforma invoice', 'pro forma invoice', 'export invoice', 'tax invoice', 'customs invoice', 'invoice',
+      'handelsrechnung', 'proformarechnung', 'ausfuhrrechnung', 'rechnung',
+      'factura comercial', 'factura proforma', 'factura de exportacion', 'factura',
+      'facture commerciale', 'facture proforma', 'facture d exportation', 'facture',
+      'ticari fatura', 'proforma fatura', 'ihracat faturasi', 'fatura',
+      '商业发票', '商業發票', '形式发票', '形式發票', '出口发票', '发票', '發票'
+    ],
+    packing: [
+      'packing list', 'packing slip', 'packing note', 'weight list', 'weight and packing list',
+      'packliste', 'lieferschein', 'verpackungsliste', 'gewichtsliste',
+      'lista de empaque', 'lista de embalaje', 'nota de empaque', 'relacion de bultos',
+      'liste de colisage', 'bordereau de colisage', 'bon de livraison',
+      'ceki listesi', 'paketleme listesi', 'ambalaj listesi',
+      '装箱单', '裝箱單', '包装单', '包裝單', '重量单'
+    ]
+  };
+
+  root.TradeDocWords = { HEADERS, TOTAL_WORDS, SUBTOTAL_WORDS, DECLARED, CHARGES, DETAILS, REFERENCES, UNITS, COUNTRIES, CURRENCY_CODES, CURRENCY_NAMES, DOC_TITLES };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocWords;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
