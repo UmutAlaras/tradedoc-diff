@@ -1,0 +1,23 @@
+name: Idea
+description: A new check, a new language, or something that would be easier another way.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem today?
+      description: Issues are public. Use made-up names and numbers in examples.
+      placeholder: The invoice says FOB at the top and FCA in the total row. Nothing warns me.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: no-alarm
+    attributes:
+      label: When should it stay quiet?
+      description: For a new check, give cases that are correct and must not raise an alarm.
