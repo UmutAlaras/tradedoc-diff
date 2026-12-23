@@ -127,7 +127,7 @@
       messages: null, // English messages come from core
       details: {
         buyer: 'Buyer', consignee: 'Consignee', seller: 'Seller', shipper: 'Shipper', exporter: 'Exporter',
-        delivery_term: 'Delivery', port_of_loading: 'Loading port', port_of_discharge: 'Discharge port',
+        delivery_term: 'Delivery', delivery_term_total: 'Total row delivery', port_of_loading: 'Loading port', port_of_discharge: 'Discharge port',
         currency: 'Currency', invoice_number: 'Invoice no', purchase_order: 'Order no', transport_reference: 'AWB / B/L',
         lc_number: 'L/C no', contract_number: 'Contract no'
       },
@@ -155,7 +155,8 @@
         carton_overlap: (p) => [`Carton ${p.cartons} is listed twice`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.a} (${p.aRange}) and ${p.b} (${p.bRange})`],
         carton_gap: (p) => [`Carton ${p.cartons} is skipped`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.before}, then ${p.after}`],
         detail_mismatch: (p) => [`${DETAILS_EN[p.field]} differs`, `Invoice ${p.a}, packing list ${p.b}`],
-        mixed_currency: (p) => ['More than one currency', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.values.join(', ')}`]
+        mixed_currency: (p) => ['More than one currency', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.values.join(', ')}`],
+        mixed_delivery_term: (p) => ['Two different delivery terms', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.a} at top, ${p.b} in total row`]
       },
       letter: {
         nothing: 'No corrections to request.',
@@ -170,6 +171,7 @@
           units_differ: () => 'Please use the same unit in both documents.', hs_short: () => 'Please send the full HS code.',
           mixed_unit_price: () => 'Please confirm the unit prices.',
           mixed_currency: (p) => p && p.doc === 'packing' ? 'Please confirm the currency of the packing list.' : 'Please confirm the currency of the invoice.',
+          mixed_delivery_term: (p) => p && p.doc === 'packing' ? 'Please confirm the delivery term on the packing list.' : 'Please confirm the delivery term on the invoice.',
           other: () => 'Please check and correct this.'
         },
         fact: {
@@ -313,11 +315,12 @@
         detail_mismatch: (p) => `${DETAILS_TR[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         detail_not_found: (p) => `${DETAILS_TR[p.field]}: ${p.doc === 'either' ? 'iki belgede de' : p.doc === 'invoice' ? 'faturada' : 'çeki listesinde'} bulunamadı, kontrol edilmedi.`,
         party_roles_differ: (p) => `Faturada ${DETAILS_TR[p.aRole].toLocaleLowerCase('tr-TR')} "${p.a}", çeki listesinde ${DETAILS_TR[p.bRole].toLocaleLowerCase('tr-TR')} "${p.b}". Bunlar iki ayrı firma olabilir, bu yüzden karşılaştırılmadı.`,
-        mixed_currency: (p) => `${p.doc === 'invoice' ? 'Faturada' : 'Çeki listesinde'} birden fazla para birimi var: ${p.values.join(', ')}.`
+        mixed_currency: (p) => `${p.doc === 'invoice' ? 'Faturada' : 'Çeki listesinde'} birden fazla para birimi var: ${p.values.join(', ')}.`,
+        mixed_delivery_term: (p) => `${p.doc === 'invoice' ? 'Faturada' : 'Çeki listesinde'} teslim şekli ${p.a}, ancak toplam satırında ${p.b} yazıyor.`
       },
       details: {
         buyer: 'Alıcı', consignee: 'Gönderilen', seller: 'Satıcı', shipper: 'Gönderici', exporter: 'İhracatçı',
-        delivery_term: 'Teslim', port_of_loading: 'Yükleme limanı', port_of_discharge: 'Tahliye limanı',
+        delivery_term: 'Teslim', delivery_term_total: 'Toplam satırı teslim', port_of_loading: 'Yükleme limanı', port_of_discharge: 'Tahliye limanı',
         currency: 'Para birimi', invoice_number: 'Fatura no', purchase_order: 'Sipariş no', transport_reference: 'AWB / B/L',
         lc_number: 'Akreditif no', contract_number: 'Sözleşme no'
       },
@@ -344,7 +347,8 @@
         carton_overlap: (p) => [`${p.cartons} numaralı koli iki kez geçiyor`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.a} (${p.aRange}) ve ${p.b} (${p.bRange})`],
         carton_gap: (p) => [`${p.cartons} numaralı koli atlanmış`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.before}, sonra ${p.after}`],
         detail_mismatch: (p) => [`${DETAILS_TR[p.field]} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
-        mixed_currency: (p) => ['Birden fazla para birimi', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.values.join(', ')}`]
+        mixed_currency: (p) => ['Birden fazla para birimi', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.values.join(', ')}`],
+        mixed_delivery_term: (p) => ['İki farklı teslim şekli', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: üstte ${p.a}, toplam satırında ${p.b}`]
       },
       letter: {
         nothing: 'İstenecek düzeltme yok.',
@@ -359,6 +363,7 @@
           units_differ: () => 'Lütfen iki belgede de aynı birimi kullanın.', hs_short: () => 'Lütfen GTİP kodunun tamamını gönderin.',
           mixed_unit_price: () => 'Birim fiyatları teyit eder misiniz?',
           mixed_currency: (p) => p && p.doc === 'packing' ? 'Çeki listesinin para birimini teyit eder misiniz?' : 'Faturanın para birimini teyit eder misiniz?',
+          mixed_delivery_term: (p) => p && p.doc === 'packing' ? 'Çeki listesindeki teslim şeklini teyit eder misiniz?' : 'Faturadaki teslim şeklini teyit eder misiniz?',
           other: () => 'Lütfen kontrol edip düzeltin.'
         },
         fact: {

@@ -5,7 +5,7 @@
   "description": "Check a commercial invoice against its packing list, in the browser.",
   "license": "MIT",
   "scripts": {
-    "test": "node tests/core.test.mjs && node tests/v21.test.mjs && node tests/v22.test.mjs && node tests/v23.test.mjs && node tests/v3.test.mjs && node tests/v31.test.mjs && node tests/v32.test.mjs && node tests/ui32.test.mjs && node tests/files32.test.mjs && node tests/wrapped-unit.test.mjs && node tests/pdf.test.mjs",
+    "test": "node tests/core.test.mjs && node tests/v21.test.mjs && node tests/v22.test.mjs && node tests/v23.test.mjs && node tests/v3.test.mjs && node tests/v31.test.mjs && node tests/v32.test.mjs && node tests/ui32.test.mjs && node tests/files32.test.mjs && node tests/wrapped-unit.test.mjs && node tests/issue13.test.mjs && node tests/pdf.test.mjs",
     "samples": "node tools/build-sample-pdfs.mjs && node tools/build-sample-pdf-js.mjs"
   },
   "devDependencies": {
