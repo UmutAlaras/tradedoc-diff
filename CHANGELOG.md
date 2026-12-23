@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bundled Barlow Semi Condensed (SIL OFL) in `vendor/fonts/` so headings look the same on every operating system without external font requests.
 - Old `.xls` files now count error cells and formulas without a result, and format dates and percentages the same way as `.xlsx` files.
 - Reads and compares `Country of Origin` written above or below the table (including against a single-origin column on the other document), without false alarms when several origins are listed.
 - Asks whether two unmatched item numbers that differ only by O/0 or I/l/1 (with similar descriptions or the same quantity) are the same product, instead of reporting both as missing.
