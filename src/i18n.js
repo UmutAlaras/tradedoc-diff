@@ -56,6 +56,8 @@
         same_doc_warning: 'Both boxes hold the same document. Drop the invoice on the left and the packing list on the right.',
         same_doc_title: 'Same document on both sides',
         same_doc_hint: 'A document always matches itself. Replace one side with the other document.',
+        swapped_warning: 'These documents look swapped: the packing list is in the invoice box, or the invoice is in the packing list box.',
+        swap_docs: 'Swap',
         confirm_again: 'Starting a new check will clear your decisions for these documents.',
         confirm_again_yes: 'Clear and start new check',
         confirm_again_no: 'Keep decisions',
@@ -135,12 +137,12 @@
       short: {
         missing_on_invoice: (p, f, L, name) => [`${name} is not on the invoice`, `Packing list: ${p.label}`],
         missing_on_packing: (p, f, L, name) => [`${name} is not on the packing list`, `Invoice: ${p.label}`],
-        num_mismatch: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} differs`, `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
+        num_mismatch: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} differs`, p.converted ? `Invoice ${f(p.a)} ${p.aUnit}, packing list ${f(p.b)} ${p.bUnit} (converted)` : `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'HS code' : L[p.field].toLowerCase()} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} is ${f(p.value)}`, p.doc === 'invoice' ? 'Invoice' : 'Packing list'],
         math: (p, f, L, name) => [`${name}: the amount does not add up`, `Invoice: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, written ${f(p.amount)}`],
         carton_math: (p, f, L, name) => [`${name}: cartons × per carton does not match quantity`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${f(p.cartons)} × ${f(p.per)} = ${f(p.expect)}, written ${f(p.qty)}`],
-        net_gt_gross: (p, f, L, name) => [name ? `${name}: net is heavier than gross` : 'Net weight is heavier than gross', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)}, gross ${f(p.gross)}`],
+        net_gt_gross: (p, f, L, name) => [name ? `${name}: net is heavier than gross` : 'Net weight is heavier than gross', p.converted ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)} ${p.netUnit}, gross ${f(p.gross)} ${p.grossUnit} (converted)` : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)}, gross ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: HS code is too short`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: HS code has an unusual length`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         declared_total_mismatch: (p, f, L) => [`Total ${L[p.field].toLowerCase()} differs`, `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
@@ -149,7 +151,7 @@
         mixed_hs_code: (p, f, L, name) => [`${name}: several HS codes`, p.values.join(', ')],
         mixed_origin: (p, f, L, name) => [`${name}: several origins`, p.values.join(', ')],
         ambiguous_number: (p) => ['Numbers like 1.234 can be read two ways', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: read as 1.234, set the decimal style if this is wrong`],
-        units_differ: (p, f, L, name) => [`${name}: units differ`, `Invoice ${p.aUnit}, packing list ${p.bUnit}`],
+        units_differ: (p, f, L, name) => [`${name}: ${p.field && L && L[p.field] ? L[p.field].toLowerCase() + ' ' : ''}units differ`, p.doc ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.aUnit} and ${p.bUnit}` : `Invoice ${p.aUnit}, packing list ${p.bUnit}`],
         reference_mismatch: (p) => [`${REFS_EN[p.field]} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         amount_arithmetic: (p, f) => [p.check === 'lines' ? 'The amounts do not add up to the subtotal' : 'Subtotal and charges do not add up to the total', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: calculated ${f(p.a)}, written ${f(p.b)}`],
         possible_match: (p, f) => [p.quantity ? 'Same product? The quantity differs' : 'Same product, different wording?', `${p.quantity ? `Quantity: invoice ${f(p.quantity[0])}, packing list ${f(p.quantity[1])}. ` : ''}Invoice "${p.a}", packing list "${p.b}"`],
@@ -176,7 +178,7 @@
         },
         fact: {
           mixed_unit_price: (p) => `"${p.label}" has different unit prices on several lines in the ${p.doc === 'packing' ? 'packing list' : 'invoice'}.`,
-          units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}).`
+          units_differ: (p, f, L) => `"${p.label}": ${p.field && L && L[p.field] ? L[p.field].toLowerCase() + ' ' : ''}units differ (${p.aUnit} vs ${p.bUnit}).`
         }
       }
     },
@@ -201,6 +203,8 @@
         same_doc_warning: 'İki kutuda da aynı belge var. Sol tarafa faturayı, sağ tarafa çeki listesini bırakın.',
         same_doc_title: 'İki tarafta da aynı belge var',
         same_doc_hint: 'Bir belge kendisiyle her zaman uyuşur. Bir tarafa diğer belgeyi yükleyin.',
+        swapped_warning: 'Belgeler ters kutulara konmuş görünüyor: çeki listesi fatura kutusunda veya fatura çeki listesi kutusunda.',
+        swap_docs: 'Yer değiştir',
         confirm_again: 'Yeni kontrol başlatmak bu belgeler için verdiğiniz kararları silecek.',
         confirm_again_yes: 'Kararları sil ve yeni kontrol başlat',
         confirm_again_no: 'Vazgeç',
@@ -276,12 +280,16 @@
       messages: {
         missing_on_invoice: (p) => `"${p.label}" çeki listesinde var (${rowsTR(p.rows)}) ama faturada yok.`,
         missing_on_packing: (p) => `"${p.label}" faturada var (${rowsTR(p.rows)}) ama çeki listesinde yok.`,
-        num_mismatch: (p, f, L) => `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
+        num_mismatch: (p, f, L) => p.converted
+          ? `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)} ${p.aUnit}, çeki listesinde ${f(p.b)} ${p.bUnit} (birim çevrilerek karşılaştırıldı).`
+          : `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
         text_mismatch: (p, f, L) => `"${p.label}": ${L[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         nonpositive_value: (p, f, L) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${L[p.field].toLocaleLowerCase('tr-TR')} ${f(p.value)}.`,
         math: (p, f) => `Fatura ${rowTR(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
         carton_math: (p, f) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${f(p.cartons)} koli × ${f(p.per)} adet/koli = ${f(p.expect)}, ama miktar ${f(p.qty)} yazıyor.`,
-        net_gt_gross: (p, f) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
+        net_gt_gross: (p, f) => p.converted
+          ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)} ${p.netUnit}) brüt ağırlıktan (${f(p.gross)} ${p.grossUnit}) büyük (birim çevrilerek karşılaştırıldı).`
+          : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
         hs_short: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" 6 haneden kısa.`,
         hs_length: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" alışılmadık uzunlukta (${p.digits} hane).`,
         declared_total_mismatch: (p, f) => `Toplam ${({ cartons: 'koli', net_weight: 'net ağırlık', gross_weight: 'brüt ağırlık', quantity: 'miktar' })[p.field]}: faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
@@ -297,7 +305,7 @@
             : `${label}: ${where} bulunamadı, kontrol edilmedi.`;
         },
         charge_line: (p) => `"${p.label}" bir masraf ya da hizmet satırı gibi görünüyor; çeki listesinde aranmadı.`,
-        units_differ: (p) => `"${p.label}": birimler farklı (${p.aUnit} ve ${p.bUnit}), elle kontrol edin.`,
+        units_differ: (p, f, L) => `"${p.label}": ${p.field ? lowTR((L || LANGS.tr.fields)[p.field]) + ' birimleri' : 'birimler'} farklı (${p.aUnit} ve ${p.bUnit}), elle kontrol edin.`,
         reference_mismatch: (p) => `${REFS_TR[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         amount_arithmetic: (p, f) => p.check === 'lines'
           ? `${p.doc === 'invoice' ? 'Faturadaki' : 'Çeki listesindeki'} satır tutarlarının toplamı ${f(p.a)}, ancak ara toplam ${f(p.b)} yazıyor.`
@@ -327,12 +335,12 @@
       short: {
         missing_on_invoice: (p, f, L, name) => [`${name} faturada yok`, `Çeki listesinde: ${p.label}`],
         missing_on_packing: (p, f, L, name) => [`${name} çeki listesinde yok`, `Faturada: ${p.label}`],
-        num_mismatch: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} farklı`, `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],
+        num_mismatch: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} farklı`, p.converted ? `Fatura ${f(p.a)} ${p.aUnit}, çeki listesi ${f(p.b)} ${p.bUnit} (çevrildi)` : `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'GTİP kodu' : lowTR(L[p.field])} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} ${f(p.value)}`, p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'],
         math: (p, f, L, name) => [`${name}: tutar tutmuyor`, `Fatura: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, yazan ${f(p.amount)}`],
         carton_math: (p, f, L, name) => [`${name}: koli × koli içi adet miktarı tutmuyor`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${f(p.cartons)} × ${f(p.per)} = ${f(p.expect)}, yazan ${f(p.qty)}`],
-        net_gt_gross: (p, f, L, name) => [name ? `${name}: neti brütünden ağır` : 'Net ağırlık brütten ağır', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)}, brüt ${f(p.gross)}`],
+        net_gt_gross: (p, f, L, name) => [name ? `${name}: neti brütünden ağır` : 'Net ağırlık brütten ağır', p.converted ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)} ${p.netUnit}, brüt ${f(p.gross)} ${p.grossUnit} (çevrildi)` : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)}, brüt ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: GTİP kodu kısa`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: GTİP kodunun uzunluğu alışılmadık`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         declared_total_mismatch: (p, f, L) => [`Toplam ${lowTR(L[p.field])} farklı`, `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],
@@ -341,7 +349,7 @@
         mixed_hs_code: (p, f, L, name) => [`${name}: birden fazla GTİP`, p.values.join(', ')],
         mixed_origin: (p, f, L, name) => [`${name}: birden fazla menşe`, p.values.join(', ')],
         ambiguous_number: (p) => ['1.234 gibi sayılar iki türlü okunabilir', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: 1.234 olarak okundu, yanlışsa ondalık biçimini seçin`],
-        units_differ: (p, f, L, name) => [`${name}: birim farklı`, `Fatura ${p.aUnit}, çeki listesi ${p.bUnit}`],
+        units_differ: (p, f, L, name) => [`${name}: ${p.field && L && L[p.field] ? lowTR(L[p.field]) + ' birimi' : 'birim'} farklı`, p.doc ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.aUnit} ve ${p.bUnit}` : `Fatura ${p.aUnit}, çeki listesi ${p.bUnit}`],
         reference_mismatch: (p) => [`${p.field === 'purchase_order' ? 'Sipariş numarası' : REFS_TR[p.field]} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
         amount_arithmetic: (p, f) => [p.check === 'lines' ? 'Tutarlar ara toplamı tutmuyor' : 'Ara toplam ve masraflar toplamı tutmuyor', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: hesaplanan ${f(p.a)}, yazan ${f(p.b)}`],
         possible_match: (p, f) => [p.quantity ? 'Aynı ürün mü? Miktarı farklı' : 'Aynı ürün, farklı yazım mı?', `${p.quantity ? `Miktar: fatura ${f(p.quantity[0])}, çeki listesi ${f(p.quantity[1])}. ` : ''}Fatura "${p.a}", çeki listesi "${p.b}"`],
@@ -368,7 +376,7 @@
         },
         fact: {
           mixed_unit_price: (p) => `"${p.label}" kaleminin ${p.doc === 'packing' ? 'çeki listesindeki' : 'faturadaki'} birden fazla satırında farklı birim fiyatlar yazılmış.`,
-          units_differ: (p) => `"${p.label}": birimler farklı (${p.aUnit} ve ${p.bUnit}).`
+          units_differ: (p, f, L) => `"${p.label}": ${p.field ? lowTR((L || LANGS.tr.fields)[p.field]) + ' birimleri' : 'birimler'} farklı (${p.aUnit} ve ${p.bUnit}).`
         }
       }
     }
