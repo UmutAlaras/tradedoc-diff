@@ -55,7 +55,7 @@
         page_view: 'PDF page', lines_view: 'Lines as read', view: 'View', enlarge: 'Enlarge', page_of: (n, all) => `Page ${n} of ${all}`,
         page_failed: 'The PDF page could not be drawn, so the lines that were read are shown instead.',
         doc_total: 'Total', doc_sum: 'Sum of the lines', not_written: 'not in this document', gap: (name) => `${name} is not in this document`,
-        line_ok: 'no difference', line_marks: (list) => `difference ${list}`, line_unchecked: 'not compared',
+        line_ok: 'no difference', line_marks: (list) => `difference ${list}`, line_unchecked: 'not compared', line_partial: 'not everything on this line could be checked',
         mail_title: 'Send it to your supplier', mail_hint: 'The text follows your decisions. Differences you have not decided on are asked as questions.',
         mail_back: 'Back to the documents', mail_language: 'E-mail language', mail_copy: 'Copy text', mail_text: 'E-mail text',
         copied: 'Text copied', copy_failed: 'Could not copy. Select the text and copy it.',
@@ -176,7 +176,7 @@
         page_view: 'PDF sayfası', lines_view: 'Okunan satırlar', view: 'Görünüm', enlarge: 'Büyüt', page_of: (n, all) => `Sayfa ${n} / ${all}`,
         page_failed: 'PDF sayfası çizilemedi; yerine okunan satırlar gösteriliyor.',
         doc_total: 'Toplam', doc_sum: 'Satırların toplamı', not_written: 'bu belgede yazmıyor', gap: (name) => `${name} bu belgede yok`,
-        line_ok: 'fark yok', line_marks: (list) => `fark ${list}`, line_unchecked: 'karşılaştırılmadı',
+        line_ok: 'fark yok', line_marks: (list) => `fark ${list}`, line_unchecked: 'karşılaştırılmadı', line_partial: 'bu satırda her şey kontrol edilemedi',
         mail_title: 'Tedarikçiye gönderin', mail_hint: 'Metin, verdiğiniz kararlardan yazıldı. Karar vermediğiniz farklar soru olarak soruluyor.',
         mail_back: 'Belgelere dön', mail_language: 'E-posta dili', mail_copy: 'Metni kopyala', mail_text: 'E-posta metni',
         copied: 'Metin kopyalandı', copy_failed: 'Kopyalanamadı, metni seçip kopyalayın',
@@ -235,6 +235,13 @@
         total_not_found: (p, f, L) => p.doc === 'either'
           ? `${L[p.field]}: iki belgede de bulunamadı, kontrol edilmedi.`
           : `${L[p.field]}: ${p.doc === 'invoice' ? 'faturada' : 'çeki listesinde'} bulunamadı, kontrol edilmedi.`,
+        field_not_checked: (p, f, L) => {
+          const label = (L || LANGS.tr.fields)[p.field];
+          const where = p.doc === 'either' ? 'iki belgede de' : p.doc === 'invoice' ? 'faturada' : 'çeki listesinde';
+          return p.items && p.items.length
+            ? `${label}: ${where} şu kalemlerde eksik (${p.items.join(', ')}), kontrol edilmedi.`
+            : `${label}: ${where} bulunamadı, kontrol edilmedi.`;
+        },
         charge_line: (p) => `"${p.label}" bir masraf ya da hizmet satırı gibi görünüyor; çeki listesinde aranmadı.`,
         units_differ: (p) => `"${p.label}": birimler farklı (${p.aUnit} ve ${p.bUnit}), elle kontrol edin.`,
         reference_mismatch: (p) => `${p.field === 'invoice_number' ? 'Fatura numarası' : p.field === 'purchase_order' ? 'Satın alma siparişi' : 'AWB / B/L numarası'} faturada "${p.a}", çeki listesinde "${p.b}".`,

@@ -242,16 +242,16 @@ console.log('v2.3 tests passed');
 // Invoice-only charge and service lines are informational, not missing goods or shipped totals.
 {
   const rows = [
-    ['SKU', 'Description', 'Quantity', 'Cartons', 'Net Weight', 'Gross Weight', 'Amount'],
-    ['A-100', 'Valve', 10, 2, 20, 22, 100],
-    ['FRT', 'Freight', 1, 1, 1, 1, 50],
-    ['DISC', 'Discount', 0, 0, 0, 0, -5]
+    ['SKU', 'Description', 'HS Code', 'Quantity', 'Cartons', 'Net Weight', 'Gross Weight', 'Amount'],
+    ['A-100', 'Valve', '8481.30', 10, 2, 20, 22, 100],
+    ['FRT', 'Freight', '', 1, 1, 1, 1, 50],
+    ['DISC', 'Discount', '', 0, 0, 0, 0, -5]
   ];
   const packingRows = [
-    ['SKU', 'Description', 'Quantity', 'Cartons', 'Net Weight', 'Gross Weight', 'Amount'],
-    ['A-100', 'Valve', 10, 2, 20, 22, 100]
+    ['SKU', 'Description', 'HS Code', 'Quantity', 'Cartons', 'Net Weight', 'Gross Weight', 'Amount'],
+    ['A-100', 'Valve', '8481.30', 10, 2, 20, 22, 100]
   ];
-  const mapping = { sku: 0, description: 1, quantity: 2, cartons: 3, net_weight: 4, gross_weight: 5, amount: 6 };
+  const mapping = { sku: 0, description: 1, hs_code: 2, quantity: 3, cartons: 4, net_weight: 5, gross_weight: 6, amount: 7 };
   const invoice = C.extractItems(rows, 0, mapping);
   const packing = C.extractItems(packingRows, 0, mapping);
   const result = C.compare(invoice, packing);

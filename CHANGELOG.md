@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: when quantities or HS codes were missing from a document, or a single cell was empty, the result still said that every check was done. It now says what could not be checked, and such a line no longer gets a tick.
+- Fixed: a freight or insurance line without an item number made the app match all items by description, so items with the same number could be reported as missing.
+- When an item is on several lines, its HS code is read from the first line that has one.
+
 ## 3.0.0 — 2026-12-22
 
 - **New look and flow.** The two documents are drawn side by side and every difference is marked on them. Decide which one is right, then copy a correction e-mail in English or Turkish.

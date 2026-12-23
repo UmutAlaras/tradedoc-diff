@@ -35,19 +35,19 @@ const X = require('../vendor/sheetjs/xlsx.full.min.js');
   const items = C.extractItems(rows, table.headerRow, table.mapping);
   const result = C.compare(items, items);
   assert.equal(result.issues.length, 0);
-  assert.equal(result.notices.length, 3);
-  assert.deepEqual(C.summaryState(result), { state: 'incomplete', issues: 0, notices: 3, noticeSummary: 'no_diff' });
-  assert.equal(globalThis.TradeDocI18n.LANGS.tr.ui.no_diff_notices(3),
-    'Kontrol edilebilenlerde fark yok — 3 kontrol yapılamadı');
+  assert.equal(result.notices.length, 4);
+  assert.deepEqual(C.summaryState(result), { state: 'incomplete', issues: 0, notices: 4, noticeSummary: 'no_diff' });
+  assert.equal(globalThis.TradeDocI18n.LANGS.tr.ui.no_diff_notices(4),
+    'Kontrol edilebilenlerde fark yok — 4 kontrol yapılamadı');
 
   const withIssue = C.compare(items, [{ ...items[0], quantity: 3 }]);
   const summary = C.summaryState(withIssue);
   assert.equal(summary.state, 'issues');
   assert.equal(summary.issues, 1);
-  assert.equal(summary.notices, 3);
+  assert.equal(summary.notices, 4);
   assert.equal(summary.noticeSummary, 'count');
-  assert.equal(globalThis.TradeDocI18n.LANGS.en.ui.notices_count(summary.notices), '3 checks not possible');
-  assert.equal(globalThis.TradeDocI18n.LANGS.tr.ui.notices_count(summary.notices), '3 kontrol yapılamadı');
+  assert.equal(globalThis.TradeDocI18n.LANGS.en.ui.notices_count(summary.notices), '4 checks not possible');
+  assert.equal(globalThis.TradeDocI18n.LANGS.tr.ui.notices_count(summary.notices), '4 kontrol yapılamadı');
 }
 
 // Missing totals say whether both documents or just one document lack the value.
