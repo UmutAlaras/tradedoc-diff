@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Warns with a *Swap* button when the invoice and packing list appear to be loaded in the wrong boxes.
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
 - When the page asks whether two lines are the same product, it now also shows that their quantities differ.
 

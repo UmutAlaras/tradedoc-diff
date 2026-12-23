@@ -55,6 +55,7 @@
     drawCards();
     renderSheetControls();
     refreshSameSheetWarning();
+    refreshSwappedWarning();
     renderMapping();
     if (errorState) drawError();
     if (lastResult) { render(); if (screen === 'mail') drawMail(); }
@@ -312,6 +313,7 @@
     $('sheet-' + which).innerHTML = '';
     drawCards();
     refreshSameSheetWarning();
+    refreshSwappedWarning();
   }
 
   // The two sheets of paper on the first screen.
@@ -374,6 +376,29 @@
     if (same) warning.textContent = isSameSheet() ? T().same_sheet_warning : T().same_doc_warning;
   }
 
+  function refreshSwappedWarning() {
+    const bar = $('swapped-warning');
+    if (!bar) return;
+    const swapped = !isSameDocument() && C.areDocumentsSwapped(docs.invoice, docs.packing);
+    bar.hidden = !swapped;
+  }
+
+  function swapDocuments() {
+    if (!docs.invoice || !docs.packing) return;
+    const tmp = docs.invoice;
+    docs.invoice = docs.packing;
+    docs.packing = tmp;
+    forgetDecisions();
+    drawCards();
+    renderSheetControls();
+    refreshSameSheetWarning();
+    refreshSwappedWarning();
+    renderMapping();
+    run();
+    if (lastResult) $('notes').open = !lastResult.issues.length;
+  }
+  if ($('swap-docs')) $('swap-docs').addEventListener('click', swapDocuments);
+
   function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false, sheet) {
     resetDoc(which);
     forgetDecisions(); // decisions belong to the documents they were made for
@@ -388,6 +413,7 @@
     drawCards();
     renderSheetControls();
     refreshSameSheetWarning();
+    refreshSwappedWarning();
     hideError();
     renderMapping();
     run();
