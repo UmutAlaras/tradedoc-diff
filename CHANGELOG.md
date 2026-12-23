@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Asks whether two unmatched item numbers that differ only by O/0 or I/l/1 (with similar descriptions or the same quantity) are the same product, instead of reporting both as missing.
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
 - When the page asks whether two lines are the same product, it now also shows that their quantities differ.
 
