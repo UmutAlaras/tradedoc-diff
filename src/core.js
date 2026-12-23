@@ -652,6 +652,14 @@
       const value = labelValue(around, W.DETAILS[field], headerRow);
       if (/\p{L}/u.test(value)) details[field] = value.split(/\r?\n/)[0].trim();
     }
+    const rawOrigin = labelValue(around, W.DETAILS.origin, headerRow);
+    if (/\p{L}/u.test(rawOrigin)) {
+      const firstLine = rawOrigin.split(/\r?\n/)[0].trim();
+      const foldedOrigin = fold(firstLine);
+      const isGeneric = /^(?:various|mixed|multiple|see below|as below|as above|as per invoice|cesitli|karisik)$/.test(foldedOrigin);
+      const hasMultiSep = !canonicalOrigin(firstLine) && (/(?:[,;/&+|]|\b(?:and|ve|und|et|y)\b)/i.test(firstLine) && firstLine.split(/[,;/&+|]|\b(?:and|ve|und|et|y)\b/i).map((s) => s.trim()).filter(Boolean).length > 1);
+      if (!isGeneric && !hasMultiSep) details.origin = firstLine;
+    }
 
     const term = parseTerm(labelValue(around, W.DETAILS.delivery_term, headerRow), false);
     if (term) details.delivery_term = term;
@@ -702,7 +710,7 @@
       return null;
     };
     const holds = (value) => (cell) => (cell.normalize('NFKC').includes(value) ? value : '');
-    for (const field of ['buyer', 'consignee', 'seller', 'shipper', 'exporter', 'port_of_loading', 'port_of_discharge'])
+    for (const field of ['buyer', 'consignee', 'seller', 'shipper', 'exporter', 'port_of_loading', 'port_of_discharge', 'origin'])
       if (details[field]) places[field] = find(holds(details[field]));
     const term = details.delivery_term;
     if (term) places.delivery_term = find(holds(term.text)) || find((cell) => { const t = parseTerm(cell, true); return t && t.code === term.code ? t.code : ''; });
@@ -1443,7 +1451,7 @@
     if (opts && opts.details) {
       if (!refsA.invoice_number || !refsB.invoice_number)
         note('detail_not_found', { field: 'invoice_number', doc: !refsA.invoice_number && !refsB.invoice_number ? 'either' : !refsA.invoice_number ? 'invoice' : 'packing' });
-      checkDetails(opts.details, add, note);
+      checkDetails(opts.details, add, note, { invoice, packing, spots });
     }
 
     for (const doc of (opts && opts.ambiguousNumberDocs) || [])
@@ -1538,7 +1546,7 @@
     } else if (gaps.length) note('carton_not_sequential', { doc });
   }
 
-  function checkDetails(details, add, note) {
+  function checkDetails(details, add, note, ctx) {
     const a = details.invoice || {}, b = details.packing || {};
     const at = (field, other) => [{ doc: 'invoice', detail: field }, { doc: 'packing', detail: other || field }];
     const missing = (field, x, y) => note('detail_not_found', { field, doc: !x && !y ? 'either' : !x ? 'invoice' : 'packing' });
@@ -1562,6 +1570,39 @@
     // Compare loading and discharge ports only when both sides write them.
     for (const port of ['port_of_loading', 'port_of_discharge'])
       if (a[port] && b[port] && !samePlace(a[port], b[port])) add('warning', 'detail_mismatch', { field: port, a: a[port], b: b[port] }, null, at(port));
+
+    // Compare country of origin from document labels, or label on one side against a single-origin column on the other.
+    const sameOrigin = (x, y) => {
+      const cx = canonicalOrigin(x), cy = canonicalOrigin(y);
+      return cx && cy ? cx === cy : normText(x) === normText(y);
+    };
+    const colOrigins = (items) => {
+      const m = new Map();
+      for (const it of items || []) {
+        if (!it.origin || isChargeLine(it)) continue;
+        const k = canonicalOrigin(it.origin) || normText(it.origin);
+        if (k && !m.has(k)) m.set(k, String(it.origin));
+      }
+      return m;
+    };
+    const invCol = colOrigins(ctx && ctx.invoice), plCol = colOrigins(ctx && ctx.packing);
+    if (invCol.size <= 1 && plCol.size <= 1) {
+      if (a.origin && b.origin) {
+        if (!sameOrigin(a.origin, b.origin)) add('warning', 'detail_mismatch', { field: 'origin', a: a.origin, b: b.origin }, null, at('origin'));
+      } else if (a.origin && !b.origin && plCol.size === 1) {
+        const bVal = [...plCol.values()][0];
+        if (!sameOrigin(a.origin, bVal)) {
+          const plSpots = ctx && ctx.spots ? ctx.spots('packing', ctx.packing.filter((l) => l.origin && !isChargeLine(l)), 'origin') : [];
+          add('warning', 'detail_mismatch', { field: 'origin', a: a.origin, b: bVal }, null, [{ doc: 'invoice', detail: 'origin' }, ...plSpots]);
+        }
+      } else if (!a.origin && b.origin && invCol.size === 1) {
+        const aVal = [...invCol.values()][0];
+        if (!sameOrigin(aVal, b.origin)) {
+          const invSpots = ctx && ctx.spots ? ctx.spots('invoice', ctx.invoice.filter((l) => l.origin && !isChargeLine(l)), 'origin') : [];
+          add('warning', 'detail_mismatch', { field: 'origin', a: aVal, b: b.origin }, null, [...invSpots, { doc: 'packing', detail: 'origin' }]);
+        }
+      }
+    }
 
     const s = a.delivery_term, t = b.delivery_term;
     if (!s || !t) missing('delivery_term', s, t);
@@ -1632,7 +1673,7 @@
   const DETAIL_LABELS = {
     buyer: 'Buyer', consignee: 'Consignee', seller: 'Seller', shipper: 'Shipper', exporter: 'Exporter',
     delivery_term: 'Delivery term', port_of_loading: 'Port of loading', port_of_discharge: 'Port of discharge',
-    currency: 'Currency', invoice_number: 'Invoice number'
+    origin: 'Country of origin', currency: 'Currency', invoice_number: 'Invoice number'
   };
   const REF_LABELS = {
     invoice_number: 'Invoice number', purchase_order: 'Purchase order', transport_reference: 'AWB / B/L number',
