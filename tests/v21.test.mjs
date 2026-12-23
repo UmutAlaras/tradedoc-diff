@@ -102,8 +102,9 @@ function compareDocs(a, b, opts = {}) {
     ['A', 'Fasteners', '1 DOZ', '4 lbs']
   ], 0, C.mapColumns(['Item', 'Description', 'Qty', 'Gross Weight']));
   const result = C.compare(a, b);
-  assert.deepEqual(result.issues.map((i) => i.code), ['units_differ', 'units_differ']);
+  assert.deepEqual(result.issues.map((i) => i.code), ['units_differ', 'num_mismatch']);
   assert.match(result.issues[0].message, /units differ \(PCS vs DOZ\), check by hand/);
+  assert.equal(result.issues[1].params.converted, true);
 }
 
 // Label-value totals are read under the table; totals and references are compared.

@@ -135,11 +135,11 @@
       short: {
         missing_on_invoice: (p, f, L, name) => [`${name} is not on the invoice`, `Packing list: ${p.label}`],
         missing_on_packing: (p, f, L, name) => [`${name} is not on the packing list`, `Invoice: ${p.label}`],
-        num_mismatch: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} differs`, `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
+        num_mismatch: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} differs`, p.converted ? `Invoice ${f(p.a)} ${p.aUnit}, packing list ${f(p.b)} ${p.bUnit} (converted)` : `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'HS code' : L[p.field].toLowerCase()} differs`, `Invoice ${p.a}, packing list ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${L[p.field].toLowerCase()} is ${f(p.value)}`, p.doc === 'invoice' ? 'Invoice' : 'Packing list'],
         math: (p, f, L, name) => [`${name}: the amount does not add up`, `Invoice: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, written ${f(p.amount)}`],
-        net_gt_gross: (p, f, L, name) => [name ? `${name}: net is heavier than gross` : 'Net weight is heavier than gross', `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)}, gross ${f(p.gross)}`],
+        net_gt_gross: (p, f, L, name) => [name ? `${name}: net is heavier than gross` : 'Net weight is heavier than gross', p.converted ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)} ${p.netUnit}, gross ${f(p.gross)} ${p.grossUnit} (converted)` : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}${p.row == null ? ' total' : ''}: net ${f(p.net)}, gross ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: HS code is too short`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: HS code has an unusual length`, `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'}: ${p.value}`],
         declared_total_mismatch: (p, f, L) => [`Total ${L[p.field].toLowerCase()} differs`, `Invoice ${f(p.a)}, packing list ${f(p.b)}`],
@@ -274,11 +274,15 @@
       messages: {
         missing_on_invoice: (p) => `"${p.label}" çeki listesinde var (${rowsTR(p.rows)}) ama faturada yok.`,
         missing_on_packing: (p) => `"${p.label}" faturada var (${rowsTR(p.rows)}) ama çeki listesinde yok.`,
-        num_mismatch: (p, f, L) => `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
+        num_mismatch: (p, f, L) => p.converted
+          ? `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)} ${p.aUnit}, çeki listesinde ${f(p.b)} ${p.bUnit} (birim çevrilerek karşılaştırıldı).`
+          : `"${p.label}": ${L[p.field].toLocaleLowerCase('tr-TR')} faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
         text_mismatch: (p, f, L) => `"${p.label}": ${L[p.field]} faturada "${p.a}", çeki listesinde "${p.b}".`,
         nonpositive_value: (p, f, L) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: ${L[p.field].toLocaleLowerCase('tr-TR')} ${f(p.value)}.`,
         math: (p, f) => `Fatura ${rowTR(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, ama tutar ${f(p.amount)} yazıyor.`,
-        net_gt_gross: (p, f) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
+        net_gt_gross: (p, f) => p.converted
+          ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)} ${p.netUnit}) brüt ağırlıktan (${f(p.gross)} ${p.grossUnit}) büyük (birim çevrilerek karşılaştırıldı).`
+          : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${p.row != null ? rowTR(p.row) : 'toplam'}: net ağırlık (${f(p.net)}) brüt ağırlıktan (${f(p.gross)}) büyük.`,
         hs_short: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" 6 haneden kısa.`,
         hs_length: (p) => `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'} ${rowTR(p.row)}: GTİP "${p.value}" alışılmadık uzunlukta (${p.digits} hane).`,
         declared_total_mismatch: (p, f) => `Toplam ${({ cartons: 'koli', net_weight: 'net ağırlık', gross_weight: 'brüt ağırlık', quantity: 'miktar' })[p.field]}: faturada ${f(p.a)}, çeki listesinde ${f(p.b)}.`,
@@ -324,11 +328,11 @@
       short: {
         missing_on_invoice: (p, f, L, name) => [`${name} faturada yok`, `Çeki listesinde: ${p.label}`],
         missing_on_packing: (p, f, L, name) => [`${name} çeki listesinde yok`, `Faturada: ${p.label}`],
-        num_mismatch: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} farklı`, `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],
+        num_mismatch: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} farklı`, p.converted ? `Fatura ${f(p.a)} ${p.aUnit}, çeki listesi ${f(p.b)} ${p.bUnit} (çevrildi)` : `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],
         text_mismatch: (p, f, L, name) => [`${name}: ${p.field === 'hs_code' ? 'GTİP kodu' : lowTR(L[p.field])} farklı`, `Fatura ${p.a}, çeki listesi ${p.b}`],
         nonpositive_value: (p, f, L, name) => [`${name}: ${lowTR(L[p.field])} ${f(p.value)}`, p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'],
         math: (p, f, L, name) => [`${name}: tutar tutmuyor`, `Fatura: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, yazan ${f(p.amount)}`],
-        net_gt_gross: (p, f, L, name) => [name ? `${name}: neti brütünden ağır` : 'Net ağırlık brütten ağır', `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)}, brüt ${f(p.gross)}`],
+        net_gt_gross: (p, f, L, name) => [name ? `${name}: neti brütünden ağır` : 'Net ağırlık brütten ağır', p.converted ? `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)} ${p.netUnit}, brüt ${f(p.gross)} ${p.grossUnit} (çevrildi)` : `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}${p.row == null ? ' toplamı' : ''}: net ${f(p.net)}, brüt ${f(p.gross)}`],
         hs_short: (p, f, L, name) => [`${name}: GTİP kodu kısa`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         hs_length: (p, f, L, name) => [`${name}: GTİP kodunun uzunluğu alışılmadık`, `${p.doc === 'invoice' ? 'Fatura' : 'Çeki listesi'}: ${p.value}`],
         declared_total_mismatch: (p, f, L) => [`Toplam ${lowTR(L[p.field])} farklı`, `Fatura ${f(p.a)}, çeki listesi ${f(p.b)}`],

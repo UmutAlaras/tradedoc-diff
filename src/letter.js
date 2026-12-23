@@ -42,7 +42,7 @@
       else if (!choice) ask = t.confirm_which;
       else if (issue.code === 'missing_on_packing') ask = choice === 'invoice' ? t.add_packing : t.remove_invoice;
       else if (issue.code === 'missing_on_invoice') ask = choice === 'invoice' ? t.remove_packing : t.add_invoice;
-      else ask = choice === 'invoice' ? t.correct_packing(text(p.a)) : t.correct_invoice(text(p.b));
+      else ask = choice === 'invoice' ? t.correct_packing(p.aUnit ? `${text(p.a)} ${p.aUnit}` : text(p.a)) : t.correct_invoice(p.bUnit ? `${text(p.b)} ${p.bUnit}` : text(p.b));
       out.push({ fact, ask });
     }
     return out;

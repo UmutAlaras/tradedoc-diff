@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Converts weights between kg, g, t and lb before comparing them (and when checking net > gross), showing both original values when they differ.
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
 - When the page asks whether two lines are the same product, it now also shows that their quantities differ.
 
