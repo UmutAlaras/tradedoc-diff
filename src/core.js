@@ -1021,6 +1021,31 @@
     return out;
   }
 
+  const confusableSku = (k) => String(k || '').toLowerCase().replace(/o/g, '0').replace(/[il]/g, '1');
+
+  // Unmatched SKUs that differ only by O/0 or I/l/1, with similar descriptions or the same quantity.
+  function suggestSkuPairs(ga, gb, answers) {
+    const list = (groups, other) => [...groups].filter(([k]) => !other.has(k))
+      .map(([key, lines]) => ({ key, lines, norm: confusableSku(key), parts: descriptionParts(lines[0].description), qty: sum(lines, 'quantity') }))
+      .filter((g) => !g.lines.every(isChargeLine));
+    const left = list(ga, gb), right = list(gb, ga), scored = [];
+    if (left.length * right.length > 250000) return [];
+    for (const a of left) for (const b of right) {
+      if (a.key === b.key || a.norm !== b.norm) continue;
+      if (answers[sameItemId(a.key, b.key)] === false) continue;
+      const descSim = descriptionSimilarity(a.parts, b.parts);
+      const sameQty = a.qty != null && b.qty != null && closeEnough(a.qty, b.qty, 0);
+      if (descSim >= 0.4 || sameQty) scored.push({ a: a.key, b: b.key, score: descSim + (sameQty ? 1 : 0) });
+    }
+    scored.sort((x, y) => y.score - x.score);
+    const used = new Set(), out = [];
+    for (const s of scored) {
+      if (used.has('a' + s.a) || used.has('b' + s.b)) continue;
+      used.add('a' + s.a); used.add('b' + s.b); out.push(s);
+    }
+    return out;
+  }
+
   // Choose how to pair lines: by SKU, else by description, else by line order.
   function chooseKey(a, b) {
     const lineNumberSkus = (items) => {
@@ -1090,14 +1115,16 @@
     const ga = group(invoice), gb = group(packing);
     const answers = (opts && opts.sameItems) || {};
     const suggested = new Map(), answered = [];
-    if (key === 'description') {
+    if (key === 'description' || key === 'sku') {
+      const displayOf = (line) => (key === 'sku' ? String(line.sku || line.description || '') : String(line.description || ''));
       for (const [id, same] of Object.entries(answers)) {
         const [ka, kb] = id.split(ID_ARROW), la = ga.get(ka), lb = gb.get(kb);
         if (!la || !lb || gb.has(ka) || ga.has(kb)) continue;
-        answered.push({ id, same, a: String(la[0].description), b: String(lb[0].description) });
+        answered.push({ id, same, a: displayOf(la[0]), b: displayOf(lb[0]) });
         if (same) { gb.set(ka, lb); gb.delete(kb); }
       }
-      for (const s of suggestPairs(ga, gb, answers)) suggested.set(s.a, s.b);
+      const suggester = key === 'sku' ? suggestSkuPairs : suggestPairs;
+      for (const s of suggester(ga, gb, answers)) suggested.set(s.a, s.b);
     }
     const suggestedPacking = new Set(suggested.values());
     const keys = [...new Set([...ga.keys(), ...gb.keys()])].filter((k) => !suggestedPacking.has(k));
@@ -1180,10 +1207,11 @@
         // Not sure enough to compare, and not sure enough to call it missing. Ask.
         pair.suggested = sameItemId(k, suggested.get(k));
         // The question must not hide a quantity difference: show it, and mark both numbers.
-        const params = { a: String(a.description), b: String(b.description), aRows: a.rows, bRows: b.rows };
+        const nameOfSide = (side) => (key === 'sku' ? (side.sku && side.description ? `${side.sku} · ${side.description}` : String(side.sku || side.description)) : String(side.description));
+        const params = { a: nameOfSide(a), b: nameOfSide(b), aRows: a.rows, bRows: b.rows };
         const qtyDiffers = a.quantity != null && b.quantity != null && !closeEnough(a.quantity, b.quantity, 0);
         if (qtyDiffers) params.quantity = [a.quantity, b.quantity];
-        add('warning', 'possible_match', params, pair.suggested, both('description').concat(qtyDiffers ? both('quantity') : []));
+        add('warning', 'possible_match', params, pair.suggested, both(key === 'sku' ? 'sku' : 'description').concat(qtyDiffers ? both('quantity') : []));
         continue;
       }
       if (!a) { add('error', 'missing_on_invoice', { label: String(label), rows: b.rows }, k, spots('packing', lb, ownField).concat({ doc: 'invoice', missing: k })); continue; }
