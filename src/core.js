@@ -1150,7 +1150,7 @@
             const mixed = side._mixedUnits && side._mixedUnits[f];
             if (mixed) {
               pair.diffs[f] = true;
-              add('warning', 'units_differ', { label: String(label), aUnit: mixed[0], bUnit: mixed[1] }, k, spots(doc, lines, f));
+              add('warning', 'units_differ', { label: String(label), doc, field: f, aUnit: mixed[0], bUnit: mixed[1] }, k, spots(doc, lines, f));
             }
           }
         }
@@ -1214,7 +1214,7 @@
             continue;
           }
           pair.diffs[f] = true;
-          add('warning', 'units_differ', { label: String(label), aUnit: ua, bUnit: ub }, k, both(f));
+          add('warning', 'units_differ', { label: String(label), field: f, aUnit: ua, bUnit: ub }, k, both(f));
           continue;
         }
         const same = isWeight ? closeEnough(a[f], b[f], tolPct) : closeEnough(a[f], b[f], 0);
@@ -1611,7 +1611,7 @@
     mixed_origin: (p) => `"${p.label}" has different origins on several lines of the ${p.doc === 'invoice' ? 'invoice' : 'packing list'}: ${p.values.join(', ')}.`,
     ambiguous_number: (p) => `Numbers like 1.234 are ambiguous in the ${p.doc}; checked as 1.234. Fix the decimal style if this is wrong.`,
     merged_numeric_cells: () => 'Merged cells in number columns: check those totals by hand.',
-    units_differ: (p) => `"${p.label}": units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
+    units_differ: (p) => `"${p.label}": ${p.field && FIELD_LABELS[p.field] ? FIELD_LABELS[p.field].toLowerCase() + ' ' : ''}units differ (${p.aUnit} vs ${p.bUnit}), check by hand.`,
     reference_mismatch: (p) => `${REF_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     amount_arithmetic: (p, f) => p.check === 'lines'
       ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} line amounts total ${f(p.a)}, but the subtotal says ${f(p.b)}.`
@@ -1739,11 +1739,68 @@
     return /数量|數量|品名|单价|金额|净重|毛重|货号|箱号|装箱单|发票/.test(chinese) ? chinese : new TextDecoder('windows-1254').decode(bytes);
   }
 
+  const EXACT_ONLY_TITLES = new Set(['invoice', 'rechnung', 'factura', 'facture', 'fatura']);
+  const DOC_TITLE_FOLLOW_NOISE = /^(?:no|nr|num|number|numarasi|date|tarih|datum|fecha|to|currency|amount|total|value|val|ref|reference)\b/;
+  function detectDocumentType(rows, headerRow) {
+    if (!rows || !rows.length) return null;
+    const limit = headerRow != null && headerRow >= 0 ? Math.min(headerRow, 20) : Math.min(rows.length, 15);
+    const titles = (W && W.DOC_TITLES) || { invoice: [], packing: [] };
+    let sawInvoice = false, sawPacking = false;
+    for (let r = 0; r < limit; r++) {
+      const row = rows[r] || [];
+      for (let c = 0; c < row.length; c++) {
+        const raw = String(row[c] == null ? '' : row[c]).trim();
+        if (!raw || raw.length > 80) continue;
+        if (/[:：]\s*\S/.test(raw)) continue;
+        const folded = fold(raw).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        if (!folded) continue;
+        for (const [kind, list] of [['invoice', titles.invoice], ['packing', titles.packing]]) {
+          for (const phrase of list) {
+            if (folded === phrase) {
+              if (kind === 'invoice') sawInvoice = true; else sawPacking = true;
+              break;
+            }
+            if (EXACT_ONLY_TITLES.has(phrase)) continue;
+            if (HAN.test(phrase)) {
+              const idx = folded.indexOf(phrase);
+              if (idx >= 0 && !/号码|编号|号|日期/.test(folded.slice(idx + phrase.length, idx + phrase.length + 4))) {
+                if (kind === 'invoice') sawInvoice = true; else sawPacking = true;
+                break;
+              }
+            } else {
+              const idx = (' ' + folded + ' ').indexOf(' ' + phrase + ' ');
+              if (idx >= 0) {
+                const after = folded.slice(idx + phrase.length).trim();
+                if (!DOC_TITLE_FOLLOW_NOISE.test(after)) {
+                  if (kind === 'invoice') sawInvoice = true; else sawPacking = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (sawInvoice && sawPacking) return 'both';
+    if (sawInvoice) return 'invoice';
+    if (sawPacking) return 'packing';
+    return null;
+  }
+
+  function areDocumentsSwapped(invoiceDoc, packingDoc) {
+    if (!invoiceDoc || !packingDoc || !invoiceDoc.rows || !packingDoc.rows) return false;
+    const invType = detectDocumentType(invoiceDoc.rows, invoiceDoc.headerRow);
+    const plType = detectDocumentType(packingDoc.rows, packingDoc.headerRow);
+    if (invType === 'both' || plType === 'both') return false;
+    return (invType === 'packing' && plType !== 'packing') || (plType === 'invoice' && invType !== 'invoice');
+  }
+
   root.TradeDocCore = {
     VERSION, FIELDS, FIELD_LABELS, DETAIL_LABELS, fold, descriptionKey, sameItemId, parseCartonNumbers, sameParty,
     extractDetails, readDocument, compareDocuments, decodeText, isChargeLine, MESSAGES_EN: EN, MAX_FILE_SIZE, MAX_PDF_PAGES,
     detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle, fillMerged,
     hasAmbiguousNumbers, clearDocument, isFileSizeAllowed, isPdfPageCountAllowed, summaryState,
+    detectDocumentType, areDocumentsSwapped,
     rowRef, rowsRef, compare, parseNumber, isUnitWord, parseCSV, pickDefaultSheet, fmt
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
