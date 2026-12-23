@@ -775,6 +775,8 @@
     return match ? canonicalUnit(match[1]) : '';
   }
 
+  const isUnitWord = (value) => canonicalUnit(value) !== '';
+
   const HEADER_GENERIC_UNIT = new Set(['unit', 'units', 'no', 'nos', 'nr', 'u']);
   function headerUnit(header) {
     const text = fold(header).trim();
@@ -1173,7 +1175,11 @@
       if (suggested.has(k)) {
         // Not sure enough to compare, and not sure enough to call it missing. Ask.
         pair.suggested = sameItemId(k, suggested.get(k));
-        add('warning', 'possible_match', { a: String(a.description), b: String(b.description), aRows: a.rows, bRows: b.rows }, pair.suggested, both('description'));
+        // The question must not hide a quantity difference: show it, and mark both numbers.
+        const params = { a: String(a.description), b: String(b.description), aRows: a.rows, bRows: b.rows };
+        const qtyDiffers = a.quantity != null && b.quantity != null && !closeEnough(a.quantity, b.quantity, 0);
+        if (qtyDiffers) params.quantity = [a.quantity, b.quantity];
+        add('warning', 'possible_match', params, pair.suggested, both('description').concat(qtyDiffers ? both('quantity') : []));
         continue;
       }
       if (!a) { add('error', 'missing_on_invoice', { label: String(label), rows: b.rows }, k, spots('packing', lb, ownField).concat({ doc: 'invoice', missing: k })); continue; }
@@ -1712,7 +1718,7 @@
     extractDetails, readDocument, compareDocuments, decodeText, isChargeLine, MESSAGES_EN: EN, MAX_FILE_SIZE, MAX_PDF_PAGES,
     detectTable, mapColumns, headerScore, extractItems, extractDeclaredTotals, extractReferences, detectNumberStyle, fillMerged,
     hasAmbiguousNumbers, clearDocument, isFileSizeAllowed, isPdfPageCountAllowed, summaryState,
-    rowRef, rowsRef, compare, parseNumber, parseCSV, pickDefaultSheet, fmt
+    rowRef, rowsRef, compare, parseNumber, isUnitWord, parseCSV, pickDefaultSheet, fmt
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.TradeDocCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

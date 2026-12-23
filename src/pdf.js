@@ -169,9 +169,13 @@
         for (const c of l.cells.flatMap((c) => splitDataCell(c, cols))) { const i = columnOf(c, cols); row[i] = row[i] ? row[i] + ' ' + c.text : c.text; places[i] = around(places[i], c); }
         // A line with text only in the description column, right under an item, is that item's description wrapping.
         const filled = row.map((v, i) => (v !== '' ? i : -1)).filter((i) => i >= 0);
-        if (prev && descCol != null && filled.length === 1 && filled[0] === descCol && prev.y - l.y < l.h * 1.9 && prev.page === l.page) {
-          prev.row[descCol] = (prev.row[descCol] ? prev.row[descCol] + ' ' : '') + row[descCol];
-          prev.places[descCol] = around(prev.places[descCol], places[descCol]);
+        // So is a unit that wrapped under its number ("12,000" over "meters"), alone or next to the description.
+        const wraps = (i) => i === descCol || (NUM.test(prev.row[i]) && C.isUnitWord(row[i]));
+        if (prev && descCol != null && filled.length && filled.every(wraps) && prev.y - l.y < l.h * 1.9 && prev.page === l.page) {
+          for (const i of filled) {
+            prev.row[i] = (prev.row[i] ? prev.row[i] + ' ' : '') + row[i];
+            prev.places[i] = around(prev.places[i], places[i]);
+          }
           prev.y = l.y;
           continue;
         }
