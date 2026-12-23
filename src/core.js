@@ -823,14 +823,19 @@
     };
     if (lineNumberSkus(a) && lineNumberSkus(b) && a.every((it) => it.description) && b.every((it) => it.description)) return 'description';
     const ok = (items, f) => items.length && items.every((it) => normKey(it[f]) !== '');
-    if (ok(a, 'sku') && ok(b, 'sku')) return 'sku';
+    const goodsA = a.filter((it) => !isChargeLine(it)), goodsB = b.filter((it) => !isChargeLine(it));
+    if (ok(goodsA, 'sku') && ok(goodsB, 'sku')) return 'sku';
     if (ok(a, 'description') && ok(b, 'description')) return 'description';
     return 'order';
   }
 
   function keyOf(it, key, idx) {
     if (key === 'order') return '#' + idx;
-    return key === 'description' ? descriptionKey(it.description) : normKey(it[key]);
+    if (key === 'description') return descriptionKey(it.description);
+    const skuKey = normKey(it.sku);
+    if (skuKey) return skuKey;
+    if (isChargeLine(it)) return 'charge:' + (descriptionKey(it.description) || '#' + idx);
+    return '';
   }
 
   /**
@@ -890,6 +895,7 @@
     const suggestedPacking = new Set(suggested.values());
     const keys = [...new Set([...ga.keys(), ...gb.keys()])].filter((k) => !suggestedPacking.has(k));
     const pairs = [];
+    const checkedPairs = [];
 
     for (const k of keys) {
       const la = ga.get(k) || [], lb = gb.get(suggested.has(k) ? suggested.get(k) : k) || [];
@@ -897,6 +903,10 @@
         if (!lines.length) return null;
         const out = Object.assign({}, lines[0]);
         for (const f of ADDITIVE_NUM) out[f] = lines.some((l) => l[f] != null) ? sum(lines, f) : null;
+        if (out.hs_code == null || String(out.hs_code).trim() === '') {
+          const withHs = lines.find((l) => l.hs_code != null && String(l.hs_code).trim() !== '');
+          if (withHs) out.hs_code = withHs.hs_code;
+        }
         out._units = Object.assign({}, lines[0]._units || {});
         out.rows = lines.map((l) => l.row);
         out.lines = lines.map((l) => position[doc].get(l));
@@ -904,12 +914,14 @@
       };
       const a = merge('invoice', la), b = merge('packing', lb);
       const any = a || b;
-      let label = any[key === 'order' ? 'description' : key] || any.sku || any.description || k;
-      if (key === 'sku' && any.description) label += ' · ' + any.description;
-      const pair = { key: k, label: String(label), invoice: a, packing: b, diffs: {} };
+      const skuText = any.sku == null ? '' : String(any.sku).trim();
+      const descText = any.description == null ? '' : String(any.description).trim();
+      let label = (key === 'sku' ? skuText : descText) || skuText || descText || k;
+      if (key === 'sku' && skuText && descText) label += ' · ' + descText;
+      const pair = { key: k, label: String(label), invoice: a, packing: b, diffs: {}, unchecked: [] };
       pairs.push(pair);
       const both = (field) => spots('invoice', la, field).concat(spots('packing', lb, field));
-      const ownField = key === 'sku' ? 'sku' : 'description';
+      const ownField = key === 'sku' && skuText ? 'sku' : 'description';
 
       for (const [doc, lines] of [['invoice', la], ['packing', lb]]) {
         const prices = new Set(lines.map((line) => line.unit_price).filter((price) => price != null));
@@ -950,6 +962,10 @@
         continue;
       }
 
+      const goodsA = la.filter((line) => !isChargeLine(line));
+      const goodsB = lb.filter((line) => !isChargeLine(line));
+      if (goodsA.length && goodsB.length) checkedPairs.push({ pair, a, b, la: goodsA, lb: goodsB });
+
       for (const f of COMPARE_NUM) {
         if (a[f] == null || b[f] == null) continue;
         const ua = a._units && a._units[f], ub = b._units && b._units[f];
@@ -982,6 +998,36 @@
           pair.diffs[f] = true;
           add(f === 'hs_code' ? 'error' : 'warning', 'text_mismatch', { label: String(label), field: f, a: va, b: vb }, k, both(f));
         }
+      }
+    }
+
+    // Report fields that could not be compared across matched goods pairs.
+    if (checkedPairs.length) {
+      const hasVal = (p, side, field) => field === 'hs_code'
+        ? p[side].hs_code != null && String(p[side].hs_code).trim() !== ''
+        : p[side === 'a' ? 'la' : 'lb'].some((line) => line[field] != null);
+      const isMissing = (p, side, field) => field === 'hs_code'
+        ? p[side].hs_code == null || String(p[side].hs_code).trim() === ''
+        : p[side === 'a' ? 'la' : 'lb'].some((line) => line[field] == null);
+      for (const field of ['quantity', 'hs_code', 'cartons', 'net_weight', 'gross_weight']) {
+        const hasInvoice = checkedPairs.some((p) => hasVal(p, 'a', field));
+        const hasPacking = checkedPairs.some((p) => hasVal(p, 'b', field));
+        const alwaysReport = field === 'quantity' || field === 'hs_code';
+        if (!hasInvoice || !hasPacking) {
+          if (alwaysReport) note('field_not_checked', { field, doc: !hasInvoice && !hasPacking ? 'either' : !hasInvoice ? 'invoice' : 'packing', items: [] });
+          if (field === 'quantity') for (const p of checkedPairs) p.pair.unchecked.push('quantity');
+          continue;
+        }
+        const missingInvoice = [];
+        const missingPacking = [];
+        for (const p of checkedPairs) {
+          const missA = isMissing(p, 'a', field), missB = isMissing(p, 'b', field);
+          if (missA) missingInvoice.push(p.pair.label);
+          if (missB) missingPacking.push(p.pair.label);
+          if (missA || missB) p.pair.unchecked.push(field);
+        }
+        if (missingInvoice.length) note('field_not_checked', { field, doc: 'invoice', items: missingInvoice });
+        if (missingPacking.length) note('field_not_checked', { field, doc: 'packing', items: missingPacking });
       }
     }
 
@@ -1240,6 +1286,12 @@
     total_not_found: (p) => p.doc === 'either'
       ? `${FIELD_LABELS[p.field]}: not found in either document, not checked.`
       : `${FIELD_LABELS[p.field]}: not found on the ${p.doc === 'invoice' ? 'invoice' : 'packing list'}, not checked.`,
+    field_not_checked: (p) => {
+      const where = p.doc === 'either' ? 'in either document' : 'on the ' + docEN(p.doc);
+      return p.items && p.items.length
+        ? `${FIELD_LABELS[p.field]}: missing ${where} for ${p.items.join(', ')}, not checked.`
+        : `${FIELD_LABELS[p.field]}: not found ${where}, not checked.`;
+    },
     charge_line: (p) => `"${p.label}" looks like a charge or service line; it was not looked for on the packing list.`,
     mixed_unit_price: (p) => `"${p.label}" has different unit prices on several lines in the ${p.doc}; the first price is used.`,
     mixed_hs_code: (p) => `"${p.label}" has different HS codes on several lines of the ${p.doc === 'invoice' ? 'invoice' : 'packing list'}: ${p.values.join(', ')}.`,

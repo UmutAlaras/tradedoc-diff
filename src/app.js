@@ -650,8 +650,10 @@
     const tickOf = (tag, line) => {
       const found = numbersAt.get(spotKey({ doc: which, line })), pair = pairOf.get(line);
       const compared = pair && pair.invoice && pair.packing && !pair.suggested;
+      const partial = compared && pair.unchecked && pair.unchecked.length > 0;
+      const noneText = partial ? t.line_partial : t.line_unchecked;
       return found ? `<${tag} class="tick x"><span class="sr-only">${esc(t.line_marks(''))}</span>${found.map((i) => i + 1).join(', ')}</${tag}>`
-        : compared ? `<${tag} class="tick">✓<span class="sr-only">${esc(t.line_ok)}</span></${tag}>` : `<${tag} class="tick none" title="${esc(t.line_unchecked)}">–<span class="sr-only">${esc(t.line_unchecked)}</span></${tag}>`;
+        : compared && !partial ? `<${tag} class="tick">✓<span class="sr-only">${esc(t.line_ok)}</span></${tag}>` : `<${tag} class="tick none" title="${esc(noneText)}">–<span class="sr-only">${esc(noneText)}</span></${tag}>`;
     };
     if (onPage) { drawPages(which, { numbersAt, rowAttrs, tickOf, gaps: [...gaps.values()].flat() }); return; }
 

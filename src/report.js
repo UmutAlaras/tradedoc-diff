@@ -17,7 +17,9 @@
         : (language === 'tr' ? `satır ${row}` : `row ${row}`);
       if (params.aRows) return params.aRows.map(formatRow).join('; ') + ' / ' + params.bRows.map(formatRow).join('; ');
       if (params.rows) return params.rows.map(formatRow).join('; ');
-      return params.row != null ? formatRow(params.row) : string(documentRef);
+      if (params.row != null) return formatRow(params.row);
+      // A charge line without an item number has an internal key. Show its name instead.
+      return String(documentRef).startsWith('charge:') ? string(params.label) : string(documentRef);
     };
     const string = (value) => value == null ? '' : String(value);
     const issueRows = (result.issues || []).concat(result.notices || []).map((issue) => [
