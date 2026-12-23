@@ -213,6 +213,9 @@
   for (const [code, aliases] of Object.entries(UNIT_GROUPS)) {
     for (const alias of (aliases + ' ' + (W.UNITS[code] || '')).trim().split(/\s+/)) UNIT_CODES[fold(alias)] = code;
   }
+  const WEIGHT_TO_KG = { KG: 1, G: 0.001, TON: 1000, LBS: 0.45359237 };
+  const WEIGHT_UNIT_LABEL = { KG: 'kg', G: 'g', TON: 't', LBS: 'lb' };
+  const toKg = (val, unit) => (val != null && WEIGHT_TO_KG[unit] ? val * WEIGHT_TO_KG[unit] : null);
   function canonicalUnit(value) {
     const token = fold(value).trim().replace(/\.$/, '');
     return UNIT_CODES[token] || UNIT_CODES[token.replace(/s$/, '')] || '';
@@ -1200,12 +1203,20 @@
       for (const f of COMPARE_NUM) {
         if (a[f] == null || b[f] == null) continue;
         const ua = a._units && a._units[f], ub = b._units && b._units[f];
+        const isWeight = f === 'net_weight' || f === 'gross_weight';
         if (ua && ub && ua !== ub && ['quantity', 'net_weight', 'gross_weight'].includes(f)) {
+          if (isWeight && WEIGHT_TO_KG[ua] && WEIGHT_TO_KG[ub]) {
+            const aKg = toKg(a[f], ua), bKg = toKg(b[f], ub);
+            if (!closeEnough(aKg, bKg, tolPct)) {
+              pair.diffs[f] = true;
+              add('warning', 'num_mismatch', { label: String(label), field: f, a: a[f], b: b[f], aUnit: WEIGHT_UNIT_LABEL[ua], bUnit: WEIGHT_UNIT_LABEL[ub], converted: true }, k, both(f));
+            }
+            continue;
+          }
           pair.diffs[f] = true;
           add('warning', 'units_differ', { label: String(label), field: f, aUnit: ua, bUnit: ub }, k, both(f));
           continue;
         }
-        const isWeight = f === 'net_weight' || f === 'gross_weight';
         const same = isWeight ? closeEnough(a[f], b[f], tolPct) : closeEnough(a[f], b[f], 0);
         if (!same) {
           pair.diffs[f] = true;
@@ -1276,8 +1287,19 @@
     const lineNetGtGross = new Set();
     const checkRowWeight = (doc, it) => {
       const nu = it._units && it._units.net_weight, gu = it._units && it._units.gross_weight;
-      if (nu && gu && nu !== gu) return;
-      if (it.net_weight != null && it.gross_weight != null && it.net_weight > it.gross_weight) {
+      if (it.net_weight == null || it.gross_weight == null) return;
+      if (nu && gu && nu !== gu) {
+        if (!WEIGHT_TO_KG[nu] || !WEIGHT_TO_KG[gu]) return;
+        if (toKg(it.net_weight, nu) > toKg(it.gross_weight, gu)) {
+          lineNetGtGross.add(doc);
+          add('error', 'net_gt_gross', {
+            doc, row: it.row, net: it.net_weight, gross: it.gross_weight,
+            netUnit: WEIGHT_UNIT_LABEL[nu], grossUnit: WEIGHT_UNIT_LABEL[gu], converted: true
+          }, null, spots(doc, [it], 'net_weight', 'gross_weight'));
+        }
+        return;
+      }
+      if (it.net_weight > it.gross_weight) {
         lineNetGtGross.add(doc);
         add('error', 'net_gt_gross', { doc, row: it.row, net: it.net_weight, gross: it.gross_weight }, null, spots(doc, [it], 'net_weight', 'gross_weight'));
       }
@@ -1561,11 +1583,15 @@
   const EN = {
     missing_on_invoice: (p) => `"${p.label}" is on the packing list (${rowsEN(p.rows)}) but not on the invoice.`,
     missing_on_packing: (p) => `"${p.label}" is on the invoice (${rowsEN(p.rows)}) but not on the packing list.`,
-    num_mismatch: (p, f) => `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} on the invoice but ${f(p.b)} on the packing list.`,
+    num_mismatch: (p, f) => p.converted
+      ? `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} ${p.aUnit} on the invoice but ${f(p.b)} ${p.bUnit} on the packing list (compared after unit conversion).`
+      : `"${p.label}": ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.a)} on the invoice but ${f(p.b)} on the packing list.`,
     text_mismatch: (p) => `"${p.label}": ${FIELD_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     nonpositive_value: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: ${FIELD_LABELS[p.field].toLowerCase()} is ${f(p.value)}.`,
     math: (p, f) => `Invoice ${rowEN(p.row)}: ${f(p.qty)} × ${f(p.price)} = ${f(p.expect)}, but the amount says ${f(p.amount)}.`,
-    net_gt_gross: (p, f) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
+    net_gt_gross: (p, f) => p.converted
+      ? `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)} ${p.netUnit}) is higher than gross weight (${f(p.gross)} ${p.grossUnit}) (compared after unit conversion).`
+      : `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${p.row != null ? rowEN(p.row) : 'total'}: net weight (${f(p.net)}) is higher than gross weight (${f(p.gross)}).`,
     hs_short: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has fewer than 6 digits.`,
     hs_length: (p) => `${p.doc === 'invoice' ? 'Invoice' : 'Packing list'} ${rowEN(p.row)}: HS code "${p.value}" has an unusual length (${p.digits} digits).`,
     declared_total_mismatch: (p, f) => `Total ${FIELD_LABELS[p.field].toLowerCase()}: ${f(p.a)} on the invoice, ${f(p.b)} on the packing list.`,

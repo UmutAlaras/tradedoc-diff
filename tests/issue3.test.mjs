@@ -25,7 +25,7 @@ const check = (inv, pl, opts) => C.compareDocuments(read(inv), read(pl), opts);
   ];
   const pl = [
     ...META,
-    ['Item No', 'Description', 'HS Code', 'Qty (LBS)', 'Net Weight (lbs)', 'Gross Weight (lbs)'],
+    ['Item No', 'Description', 'HS Code', 'Qty (LBS)', 'Net Weight (PCS)', 'Gross Weight (PCS)'],
     ['A-1', 'Valve', '8481.30', 10, 20, 22]
   ];
   const res = check(inv, pl);

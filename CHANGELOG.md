@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Converts weights between kg, g, t and lb before comparing them (and when checking net > gross), showing both original values when they differ.
 - Warns with a *Swap* button when the invoice and packing list appear to be loaded in the wrong boxes.
 - Fixed: when an item has different units on several fields (such as quantity, net weight and gross weight), each difference now names the field and keeps its own decision.
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
