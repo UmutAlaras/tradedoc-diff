@@ -19,7 +19,7 @@
   const DETAILS_EN = {
     buyer: 'Buyer', consignee: 'Consignee', seller: 'Seller', shipper: 'Shipper', exporter: 'Exporter',
     delivery_term: 'Delivery term', port_of_loading: 'Port of loading', port_of_discharge: 'Port of discharge',
-    currency: 'Currency', invoice_number: 'Invoice number'
+    origin: 'Country of origin', currency: 'Currency', invoice_number: 'Invoice number'
   };
   const REFS_EN = {
     invoice_number: 'Invoice number', purchase_order: 'Purchase order', transport_reference: 'AWB / B/L number',
@@ -28,7 +28,7 @@
   const DETAILS_TR = {
     buyer: 'Alıcı', consignee: 'Gönderilen', seller: 'Satıcı', shipper: 'Gönderici', exporter: 'İhracatçı',
     delivery_term: 'Teslim şekli', port_of_loading: 'Yükleme limanı', port_of_discharge: 'Tahliye limanı',
-    currency: 'Para birimi', invoice_number: 'Fatura numarası'
+    origin: 'Menşe ülke', currency: 'Para birimi', invoice_number: 'Fatura numarası'
   };
   const REFS_TR = {
     invoice_number: 'Fatura numarası', purchase_order: 'Satın alma siparişi', transport_reference: 'AWB / B/L numarası',
@@ -128,7 +128,7 @@
       details: {
         buyer: 'Buyer', consignee: 'Consignee', seller: 'Seller', shipper: 'Shipper', exporter: 'Exporter',
         delivery_term: 'Delivery', port_of_loading: 'Loading port', port_of_discharge: 'Discharge port',
-        currency: 'Currency', invoice_number: 'Invoice no', purchase_order: 'Order no', transport_reference: 'AWB / B/L',
+        origin: 'Origin', currency: 'Currency', invoice_number: 'Invoice no', purchase_order: 'Order no', transport_reference: 'AWB / B/L',
         lc_number: 'L/C no', contract_number: 'Contract no'
       },
       // Short form for the list: [title, values]. "name" is the item the issue is about.
@@ -318,7 +318,7 @@
       details: {
         buyer: 'Alıcı', consignee: 'Gönderilen', seller: 'Satıcı', shipper: 'Gönderici', exporter: 'İhracatçı',
         delivery_term: 'Teslim', port_of_loading: 'Yükleme limanı', port_of_discharge: 'Tahliye limanı',
-        currency: 'Para birimi', invoice_number: 'Fatura no', purchase_order: 'Sipariş no', transport_reference: 'AWB / B/L',
+        origin: 'Menşe', currency: 'Para birimi', invoice_number: 'Fatura no', purchase_order: 'Sipariş no', transport_reference: 'AWB / B/L',
         lc_number: 'Akreditif no', contract_number: 'Sözleşme no'
       },
       short: {

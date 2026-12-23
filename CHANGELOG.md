@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reads and compares `Country of Origin` written above or below the table (including against a single-origin column on the other document), without false alarms when several origins are listed.
 - Fixed: in a PDF where the unit wraps under the quantity ("12,000" over "meters"), the item name was cut off, so a quantity difference was not listed.
 - When the page asks whether two lines are the same product, it now also shows that their quantities differ.
 
