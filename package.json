@@ -1,6 +1,6 @@
 {
   "name": "tradedoc-diff",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "Check a commercial invoice against its packing list, in the browser.",
   "license": "MIT",

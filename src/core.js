@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const W = root.TradeDocWords || (typeof require !== 'undefined' ? require('./words.js') : null);
-  const VERSION = '3.0.0'; // shown in the page footer; keep it equal to package.json
+  const VERSION = '3.0.1'; // shown in the page footer; keep it equal to package.json
 
   // Canonical fields and the header names that commonly mean them.
   const FIELDS = {
