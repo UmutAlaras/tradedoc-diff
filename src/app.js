@@ -702,11 +702,13 @@
     const declared = reading.declared, mapping = doc.mapping;
     const details = Object.assign({}, reading.references, { buyer: reading.details.buyer, consignee: reading.details.consignee,
       seller: reading.details.seller, shipper: reading.details.shipper, exporter: reading.details.exporter,
-      port_of_loading: reading.details.port_of_loading, port_of_discharge: reading.details.port_of_discharge, currency: (reading.details.currencies || []).join(', '), delivery_term: reading.details.delivery_term && reading.details.delivery_term.text });
+      port_of_loading: reading.details.port_of_loading, port_of_discharge: reading.details.port_of_discharge, currency: (reading.details.currencies || []).join(', '),
+      delivery_term: reading.details.delivery_term && reading.details.delivery_term.text,
+      delivery_term_total: reading.details.total_delivery_term && marked.has(cellKey({ doc: which, detail: 'delivery_term_total' })) ? reading.details.total_delivery_term.text : '' });
     const theirs = Object.assign({}, readings[other].references, readings[other].details);
     const names = (L().details || I.LANGS.en.details);
     const parties = ['seller', 'shipper', 'exporter'];
-    const meta = ['invoice_number', 'purchase_order', 'contract_number', 'lc_number', 'transport_reference', ...parties, 'buyer', 'consignee', 'delivery_term', 'port_of_loading', 'port_of_discharge', 'currency'].map((f) => {
+    const meta = ['invoice_number', 'purchase_order', 'contract_number', 'lc_number', 'transport_reference', ...parties, 'buyer', 'consignee', 'delivery_term', 'delivery_term_total', 'port_of_loading', 'port_of_discharge', 'currency'].map((f) => {
       if (f === 'consignee' && details.consignee && details.consignee === details.buyer) return '';
       // The same company under two labels is shown once, unless the second one has a mark.
       if (parties.includes(f) && !marked.has(cellKey({ doc: which, detail: f })) && parties.slice(0, parties.indexOf(f)).some((g) => details[g] && details[g] === details[f])) return '';

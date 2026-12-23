@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Warns when a document's labelled delivery term differs from the delivery term written in its total row (unless the document has a freight/insurance price breakdown).
 - Bundled Barlow Semi Condensed (SIL OFL) in `vendor/fonts/` so headings look the same on every operating system without external font requests.
 - Old `.xls` files now count error cells and formulas without a result, and format dates and percentages the same way as `.xlsx` files.
 - Reads and compares `Country of Origin` written above or below the table (including against a single-origin column on the other document), without false alarms when several origins are listed.

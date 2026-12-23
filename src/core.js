@@ -617,6 +617,7 @@
 
   const TERM_ANY = /(?:^|[^A-Za-z&])(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP|DAT|DAF|DES|DEQ|DDU|CNF|C&F|C\+F)(?![A-Za-z])/;
   const TERM_SURE = /(?:^|[^A-Za-z&])(EXW|FCA|FOB|CFR|CIF|CPT|DAP|DPU|DDP)(?![A-Za-z])/;
+  const TERM_TOTAL = /(?:^|[^A-Za-z&])(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP|CNF|C&F|C\+F)(?![A-Za-z])/;
   function parseTerm(text, strict) {
     const value = String(text || '').normalize('NFKC');
     // Outside a labelled field only unmistakable capital codes count ("DES" is also a French word).
@@ -662,14 +663,31 @@
     }
 
     const term = parseTerm(labelValue(around, W.DETAILS.delivery_term, headerRow), false);
-    if (term) details.delivery_term = term;
-    else {
+    if (term) {
+      details.delivery_term = term;
+      details.delivery_term_labelled = true;
+    } else {
       const seen = new Map();
       for (const row of around.concat(headerRow >= 0 ? [headers || rows[headerRow]] : [])) for (const cell of row || []) {
         const found = parseTerm(cell, true);
         if (found) seen.set(found.code, found);
       }
       if (seen.size === 1) details.delivery_term = [...seen.values()][0]; // two different codes: we cannot tell which one applies
+    }
+    for (let r = headerRow + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const first = String(row.find((c) => String(c == null ? '' : c).trim() !== '') || '').trim();
+      if (!first || !isTotalRow(first)) continue;
+      for (let col = 0; col < row.length; col++) {
+        const raw = String(row[col] == null ? '' : row[col]).normalize('NFKC');
+        const m = TERM_TOTAL.exec(raw);
+        if (m) {
+          const code = m[1].toUpperCase().replace(/^(?:CNF|C&F|C\+F)$/, 'CFR');
+          details.total_delivery_term = { code, text: code, raw: m[1], row: r, col };
+          break;
+        }
+      }
+      if (details.total_delivery_term) break;
     }
 
     const currencies = [];
@@ -714,6 +732,7 @@
       if (details[field]) places[field] = find(holds(details[field]));
     const term = details.delivery_term;
     if (term) places.delivery_term = find(holds(term.text)) || find((cell) => { const t = parseTerm(cell, true); return t && t.code === term.code ? t.code : ''; });
+    if (details.total_delivery_term) places.delivery_term_total = { row: details.total_delivery_term.row, col: details.total_delivery_term.col, text: details.total_delivery_term.raw };
     if (details.currency) places.currency = find((cell) => (CURRENCY_CODE.test(cell) && currencyIn(cell) === details.currency ? details.currency : ''));
     for (const f of Object.keys(places)) if (!places[f]) delete places[f];
   }
@@ -1451,7 +1470,7 @@
     if (opts && opts.details) {
       if (!refsA.invoice_number || !refsB.invoice_number)
         note('detail_not_found', { field: 'invoice_number', doc: !refsA.invoice_number && !refsB.invoice_number ? 'either' : !refsA.invoice_number ? 'invoice' : 'packing' });
-      checkDetails(opts.details, add, note, { invoice, packing, spots });
+      checkDetails(opts.details, add, note, { invoice, packing, spots, declared });
     }
 
     for (const doc of (opts && opts.ambiguousNumberDocs) || [])
@@ -1604,6 +1623,21 @@
       }
     }
 
+    const hasBreakdown = (doc) => {
+      const decl = ctx && ctx.declared && ctx.declared[doc];
+      if (decl && (decl.freight != null || decl.insurance != null)) return true;
+      const items = ctx && ctx[doc];
+      return !!(items && items.some(isChargeLine));
+    };
+    for (const [doc, d] of [['invoice', a], ['packing', b]]) {
+      if (d.delivery_term_labelled && d.delivery_term && d.total_delivery_term && d.delivery_term.code !== d.total_delivery_term.code && !hasBreakdown(doc)) {
+        add('warning', 'mixed_delivery_term', { doc, a: d.delivery_term.code, b: d.total_delivery_term.code }, null, [
+          { doc, detail: 'delivery_term' },
+          { doc, detail: 'delivery_term_total' }
+        ]);
+      }
+    }
+
     const s = a.delivery_term, t = b.delivery_term;
     if (!s || !t) missing('delivery_term', s, t);
     else if (s.code !== t.code) add('error', 'detail_mismatch', { field: 'delivery_term', a: s.text, b: t.text }, null, at('delivery_term'));
@@ -1728,7 +1762,8 @@
     detail_mismatch: (p) => `${DETAIL_LABELS[p.field]} is "${p.a}" on the invoice but "${p.b}" on the packing list.`,
     detail_not_found: (p) => `${DETAIL_LABELS[p.field]}: not found ${p.doc === 'either' ? 'in either document' : 'on the ' + docEN(p.doc)}, not checked.`,
     party_roles_differ: (p) => `The invoice names the ${p.aRole} "${p.a}" and the packing list names the ${p.bRole} "${p.b}". These can be two companies, so they were not compared.`,
-    mixed_currency: (p) => `The ${docEN(p.doc)} uses more than one currency: ${p.values.join(', ')}.`
+    mixed_currency: (p) => `The ${docEN(p.doc)} uses more than one currency: ${p.values.join(', ')}.`,
+    mixed_delivery_term: (p) => `The ${docEN(p.doc)} states ${p.a} in its delivery term but ${p.b} in its total row.`
   };
   const MESSAGES = { en: (code, params) => EN[code](params, (n) => fmt(n, 'en-US')) };
 
