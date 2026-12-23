@@ -55,6 +55,7 @@
     drawCards();
     renderSheetControls();
     refreshSameSheetWarning();
+    refreshSwappedWarning();
     renderMapping();
     if (errorState) drawError();
     if (lastResult) { render(); if (screen === 'mail') drawMail(); }
@@ -146,38 +147,8 @@
   }
   async function readXls(buf, selection) {
     const X = await loadSheetJS();
-    const wb = X.read(new Uint8Array(buf), { type: 'array' });
-    const sheetVisibility = wb.SheetNames.map((name, i) => !(wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i] && wb.Workbook.Sheets[i].Hidden));
-    let sheetIndex = typeof selection === 'number' ? selection
-      : typeof selection === 'string' ? wb.SheetNames.indexOf(selection)
-        : sheetVisibility.findIndex(Boolean);
-    if (sheetIndex < 0 || !wb.SheetNames[sheetIndex] || !sheetVisibility[sheetIndex])
-      sheetIndex = sheetVisibility.findIndex(Boolean);
-    const ws = wb.Sheets[wb.SheetNames[sheetIndex]];
-    if (!ws) throw new Error('No worksheet found in this file.');
-    const rows = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
-    let hiddenRows = 0;
-    const firstRow = ws['!ref'] ? X.utils.decode_range(ws['!ref']).s.r : 0; // !rows uses sheet row numbers
-    const firstCol = ws['!ref'] ? X.utils.decode_range(ws['!ref']).s.c : 0;
-    const merges = (ws['!merges'] || []).map((merge) => ({
-      r0: merge.s.r - firstRow, c0: merge.s.c - firstCol,
-      r1: merge.e.r - firstRow, c1: merge.e.c - firstCol
-    }));
-    for (let i = 0; i < rows.length; i++) {
-      const info = ws['!rows'] && ws['!rows'][i + firstRow];
-      if (info && info.hidden) {
-        rows[i] = [];
-        hiddenRows++;
-      }
-    }
-    Object.defineProperty(rows, 'hiddenRows', { value: hiddenRows });
-    Object.defineProperties(rows, {
-      merges: { value: merges },
-      sheetNames: { value: wb.SheetNames.slice() },
-      sheetVisibility: { value: sheetVisibility },
-      sheetIndex: { value: sheetIndex }
-    });
-    return rows;
+    const wb = X.read(new Uint8Array(buf), { type: 'array', cellNF: true });
+    return globalThis.TradeDocXlsx.readXlsWorkbook(wb, X, selection);
   }
 
   // PDFs are read with PDF.js (Mozilla), bundled in vendor/ and loaded only when needed.
@@ -312,6 +283,7 @@
     $('sheet-' + which).innerHTML = '';
     drawCards();
     refreshSameSheetWarning();
+    refreshSwappedWarning();
   }
 
   // The two sheets of paper on the first screen.
@@ -374,6 +346,29 @@
     if (same) warning.textContent = isSameSheet() ? T().same_sheet_warning : T().same_doc_warning;
   }
 
+  function refreshSwappedWarning() {
+    const bar = $('swapped-warning');
+    if (!bar) return;
+    const swapped = !isSameDocument() && C.areDocumentsSwapped(docs.invoice, docs.packing);
+    bar.hidden = !swapped;
+  }
+
+  function swapDocuments() {
+    if (!docs.invoice || !docs.packing) return;
+    const tmp = docs.invoice;
+    docs.invoice = docs.packing;
+    docs.packing = tmp;
+    forgetDecisions();
+    drawCards();
+    renderSheetControls();
+    refreshSameSheetWarning();
+    refreshSwappedWarning();
+    renderMapping();
+    run();
+    if (lastResult) $('notes').open = !lastResult.issues.length;
+  }
+  if ($('swap-docs')) $('swap-docs').addEventListener('click', swapDocuments);
+
   function setDoc(which, name, rows, refs, hiddenRows = 0, file, manualSheet = false, sheet) {
     resetDoc(which);
     forgetDecisions(); // decisions belong to the documents they were made for
@@ -388,6 +383,7 @@
     drawCards();
     renderSheetControls();
     refreshSameSheetWarning();
+    refreshSwappedWarning();
     hideError();
     renderMapping();
     run();
